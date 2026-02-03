@@ -1,6 +1,7 @@
 package org.robolectric.shadows;
 
 import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.N_MR1;
@@ -38,6 +39,7 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.util.MergedConfiguration;
+import android.view.AddWindowResult;
 import android.view.DisplayCutout;
 import android.view.DisplayInfo;
 import android.view.Gravity;
@@ -259,10 +261,18 @@ public class ShadowWindowManagerGlobal {
             /* outStableInsets= */ rects[rectIdx],
             /* outInsetsState= */ sdk >= Q ? findFirst(InsetsState.class, args) : null);
       } else { // post insets migration
-        Optional<WindowRelayoutResult> layout =
-            sdk >= VANILLA_ICE_CREAM
-                ? findFirstOpt(WindowRelayoutResult.class, args)
-                : Optional.empty();
+        Optional<WindowRelayoutResult> layout = Optional.empty();
+        if (sdk >= CINNAMON_BUN) {
+          layout = findFirstOpt(AddWindowResult.class, args).map(result -> {
+            if (result.relayoutResult == null) {
+              result.relayoutResult = new WindowRelayoutResult();
+            }
+            return result.relayoutResult;
+          });
+        }
+        if (layout.isEmpty() && sdk >= VANILLA_ICE_CREAM) {
+          layout = findFirstOpt(WindowRelayoutResult.class, args);
+        }
         configureWindowFrames(
             windowInfo,
             /* inAttrs= */ (WindowManager.LayoutParams) args[1],
