@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
@@ -380,7 +381,7 @@ public class ShadowImageDecoder {
         desiredColorSpace);
   }
 
-  @Implementation(minSdk = Q, maxSdk=BAKLAVA)
+  @Implementation(minSdk = Q, maxSdk = BAKLAVA)
   protected static Bitmap nDecodeBitmap(
       long nativePtr,
       ImageDecoder decoder,

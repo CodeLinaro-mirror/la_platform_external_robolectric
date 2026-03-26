@@ -1,5 +1,6 @@
 package org.robolectric.android.internal;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.S;
@@ -33,10 +34,12 @@ import android.provider.FontsContract;
 import android.provider.MediaStore;
 import android.util.DisplayMetrics;
 import androidx.test.platform.app.InstrumentationRegistry;
+import com.android.internal.os.ApplicationSharedMemory;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
 import java.nio.file.Path;
 import java.security.Security;
 import java.security.cert.Certificate;
@@ -92,10 +95,13 @@ import org.robolectric.shadows.ShadowView;
 import org.robolectric.util.Logger;
 import org.robolectric.util.PerfStatsCollector;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.Scheduler;
 import org.robolectric.util.TempDirectory;
 import org.robolectric.util.Util;
+import org.robolectric.util.reflector.Accessor;
+import org.robolectric.util.reflector.Constructor;
+import org.robolectric.util.reflector.ForType;
+import org.robolectric.util.reflector.Static;
 import org.robolectric.versioning.AndroidVersions;
 
 @SuppressLint("NewApi")
@@ -126,7 +132,7 @@ public class AndroidTestEnvironment implements TestEnvironment {
     this.shadowProviders = shadowProviders;
     this.testEnvironmentLifecyclePlugins = lifecyclePlugins;
 
-    ReflectionHelpers.setStaticField(RuntimeEnvironment.class, "apiLevel", apiLevel);
+    reflector(RuntimeEnvironmentReflector.class).setApiLevel(apiLevel);
   }
 
   @Override
@@ -221,6 +227,12 @@ public class AndroidTestEnvironment implements TestEnvironment {
 
     preloadClasses(apiLevel);
 
+    // ApplicationSharedMemory is required by some classes in Baklava and above.
+    // In real Android, this is set in ActivityThread#bindApplication
+    if (apiLevel >= BAKLAVA) {
+      ApplicationSharedMemory.setInstance(ApplicationSharedMemory.create());
+    }
+
     RuntimeEnvironment.setAndroidFrameworkJarPath(sdkJarPath);
     Bootstrap.setDisplayConfiguration(androidConfiguration, displayMetrics);
 
@@ -308,7 +320,8 @@ public class AndroidTestEnvironment implements TestEnvironment {
     ComponentName actualComponentName =
         new ComponentName(
             applicationInfo.packageName, androidInstrumentation.getClass().getSimpleName());
-    ReflectionHelpers.setField(androidInstrumentation, "mComponent", actualComponentName);
+    reflector(InstrumentationReflector.class, androidInstrumentation)
+        .setComponent(actualComponentName);
 
     // unclear why, but prior to P the processName wasn't set
     if (apiLevel < P && applicationInfo.processName == null) {
@@ -383,15 +396,10 @@ public class AndroidTestEnvironment implements TestEnvironment {
     // Circumvent the 'No Compatibility callbacks set!' log. See #8509
     if (apiLevel >= VANILLA_ICE_CREAM) {
       // Adds loggableChanges parameter.
-      ReflectionHelpers.callStaticMethod(
-          AppCompatCallbacks.class,
-          "install",
-          ClassParameter.from(long[].class, new long[0]),
-          ClassParameter.from(long[].class, new long[0]));
+      reflector(AppCompatCallbacksReflector.class).install(new long[0], new long[0]);
     } else if (apiLevel >= AndroidVersions.R.SDK_INT) {
       // Invoke the previous version.
-      ReflectionHelpers.callStaticMethod(
-          AppCompatCallbacks.class, "install", ClassParameter.from(long[].class, new long[0]));
+      reflector(AppCompatCallbacksReflector.class).install(new long[0]);
     }
 
     if (RuntimeEnvironment.getApiLevel() >= Q
@@ -514,9 +522,9 @@ public class AndroidTestEnvironment implements TestEnvironment {
     Instrumentation androidInstrumentation = pickInstrumentation();
     androidInstrumentation.runOnMainSync(
         () -> {
-          ActivityThread activityThread = ReflectionHelpers.callConstructor(ActivityThread.class);
-          ReflectionHelpers.setStaticField(
-              ActivityThread.class, "sMainThreadHandler", new Handler(Looper.getMainLooper()));
+          ActivityThread activityThread = reflector(ActivityThreadReflector.class).newInstance();
+          reflector(ActivityThreadReflector.class)
+              .setMainThreadHandler(new Handler(Looper.getMainLooper()));
           reflector(ActivityThreadReflector.class, activityThread)
               .setInstrumentation(androidInstrumentation);
           RuntimeEnvironment.setActivityThread(activityThread);
@@ -538,11 +546,23 @@ public class AndroidTestEnvironment implements TestEnvironment {
     return androidInstrumentation;
   }
 
+  private static RuntimeException combineThreadErrors(List<RuntimeException> errors) {
+    RuntimeException first = errors.get(0);
+    for (int i = 1; i < errors.size(); i++) {
+      first.addSuppressed(errors.get(i));
+    }
+    return first;
+  }
+
   @Override
   public void tearDownApplication() {
     if (RuntimeEnvironment.application != null) {
       ShadowInstrumentation.runOnMainSyncNoIdle(RuntimeEnvironment.getApplication()::onTerminate);
       ShadowInstrumentation.getInstrumentation().finish(1, new Bundle());
+    }
+    ImmutableList<RuntimeException> errors = ShadowView.getAndClear();
+    if (!errors.isEmpty()) {
+      throw combineThreadErrors(errors);
     }
   }
 
@@ -565,10 +585,15 @@ public class AndroidTestEnvironment implements TestEnvironment {
 
   @Override
   public void checkStateAfterTestFailure(Throwable t) throws Throwable {
+    ImmutableList<RuntimeException> errors = ShadowView.getAndClear();
+    if (!errors.isEmpty()) {
+      for (RuntimeException error : errors) {
+        t.addSuppressed(error);
+      }
+    }
     if (hasUnexecutedRunnables()) {
       t.addSuppressed(new UnExecutedRunnablesException());
     }
-    throw t;
   }
 
   private static final class UnExecutedRunnablesException extends Exception {
@@ -694,5 +719,27 @@ public class AndroidTestEnvironment implements TestEnvironment {
         application.registerReceiver((BroadcastReceiver) newInstanceOf(receiverClassName), filter);
       }
     }
+  }
+
+  @ForType(RuntimeEnvironment.class)
+  interface RuntimeEnvironmentReflector {
+    @Static
+    @Accessor("apiLevel")
+    void setApiLevel(int apiLevel);
+  }
+
+  @ForType(Application.class)
+  interface ApplicationReflector {
+    @Constructor
+    Application newInstance();
+  }
+
+  @ForType(AppCompatCallbacks.class)
+  interface AppCompatCallbacksReflector {
+    @Static
+    void install(long[] loggableChanges);
+
+    @Static
+    void install(long[] loggableChanges, long[] loggableChanges2);
   }
 }

@@ -25,7 +25,6 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.shadow.api.Shadow;
-import org.robolectric.shadows.ShadowDisplayEventReceiver.DisplayEventReceiverReflector;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
@@ -44,7 +43,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter;
 public class ShadowPausedChoreographer extends ShadowChoreographer {
 
   // keep track of all active Choreographers so they can be selectively reset
-  private static final Set<Choreographer> activeChoreographers = new CopyOnWriteArraySet<>();
+  protected static final Set<Choreographer> activeChoreographers = new CopyOnWriteArraySet<>();
 
   @RealObject private Choreographer realChoreographer;
 
@@ -124,8 +123,10 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
     }
     DisplayEventReceiver receiver =
         reflector(ChoreographerReflector.class, realObject).getReceiver();
-    ShadowDisplayEventReceiver shadowReceiver = Shadow.extract(receiver);
-    shadowReceiver.resetState();
+    if (receiver != null) {
+      ShadowDisplayEventReceiver shadowReceiver = Shadow.extract(receiver);
+      shadowReceiver.resetState();
+    }
   }
 
   /**
@@ -135,8 +136,6 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
    */
   @VisibleForTesting
   boolean isInitialized() {
-    DisplayEventReceiver receiver =
-        reflector(ChoreographerReflector.class, realObject).getReceiver();
-    return reflector(DisplayEventReceiverReflector.class, receiver).getReceiverPtr() != 0;
+    return activeChoreographers.contains(realChoreographer);
   }
 }
