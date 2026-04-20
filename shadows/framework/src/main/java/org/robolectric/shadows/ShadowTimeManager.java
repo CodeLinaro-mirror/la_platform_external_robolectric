@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 
 import android.annotation.SystemApi;
@@ -21,6 +22,7 @@ import com.google.errorprone.annotations.InlineMe;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Objects;
+import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import org.robolectric.RuntimeEnvironment;
@@ -53,6 +55,8 @@ public class ShadowTimeManager {
   public static final String SET_MANUAL_TIME_CAPABILITY = "set_manual_time_capability";
   private static TimeZoneCapabilities timeZoneCapabilities = createDefaultTimeZoneCapabilities();
   private static TimeZoneConfiguration timeZoneConfiguration;
+
+  private static TimeZone homeTimeZone;
   private static TimeCapabilities timeCapabilities = createDefaultTimeCapabilities();
   private static TimeConfiguration timeConfiguration;
   private static ExternalTimeSuggestion lastExternalTimeSuggestion;
@@ -267,6 +271,15 @@ public class ShadowTimeManager {
     return true;
   }
 
+  @Implementation(minSdk = CINNAMON_BUN)
+  protected TimeZone getHomeTimeZone() {
+    return homeTimeZone;
+  }
+
+  public void setHomeTimeZone(TimeZone timeZone) {
+    homeTimeZone = timeZone;
+  }
+
   @Implementation
   protected boolean setManualTimeZone(String timeZoneId) {
     Objects.requireNonNull(timeZoneId);
@@ -350,6 +363,7 @@ public class ShadowTimeManager {
   public static void reset() {
     timeZoneCapabilities = createDefaultTimeZoneCapabilities();
     timeZoneConfiguration = null;
+    homeTimeZone = null;
     timeCapabilities = createDefaultTimeCapabilities();
     timeConfiguration = null;
     timeState = null;
