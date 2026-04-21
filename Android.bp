@@ -190,11 +190,6 @@ java_library_host {
         "robolectric-host-androidx-test-runner",
         "robolectric-host-org_apache_http_legacy", //TODO: remove
     ],
-
-    java_resource_dirs: [
-        "shadows/framework/src/main/resources",
-        "src/main/resources",
-    ],
 }
 
 java_host_for_device {

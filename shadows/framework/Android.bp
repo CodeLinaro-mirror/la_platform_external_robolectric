@@ -19,7 +19,6 @@ java_library {
         "src/main/java/**/*.java",
         "src/main/java/**/*.kt",
     ],
-    java_resource_dirs: ["src/main/resources"],
     javacflags: [
         "-Aorg.robolectric.annotation.processing.shadowPackage=org.robolectric",
         "-Aorg.robolectric.annotation.processing.sdkCheckMode=WARN",
