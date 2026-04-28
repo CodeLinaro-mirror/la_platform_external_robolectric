@@ -13,7 +13,9 @@ import android.app.time.TimeManager;
 import android.app.time.TimeZoneCapabilitiesAndConfig;
 import android.app.time.TimeZoneConfiguration;
 import android.os.Build;
+import android.os.Build.VERSION_CODES;
 import androidx.test.core.app.ApplicationProvider;
+import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Assume;
 import org.junit.Rule;
@@ -35,6 +37,23 @@ public final class ShadowTimeManagerTest {
   private static final int CAPABILITY_SUPPORTED = 4;
 
   @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
+
+  @Test
+  @Config(minSdk = VERSION_CODES.CINNAMON_BUN)
+  public void getHomeTimeZone_returnsConfiguredTimeZone() {
+    TimeManager timeManager =
+        ApplicationProvider.getApplicationContext().getSystemService(TimeManager.class);
+    Assume.assumeNotNull(timeManager);
+
+    ShadowTimeManager shadowTimeManager = Shadow.extract(timeManager);
+
+    assertThat(timeManager.getHomeTimeZone()).isNull();
+
+    TimeZone timeZone = TimeZone.getTimeZone("America/Los_Angeles");
+    shadowTimeManager.setHomeTimeZone(timeZone);
+
+    assertThat(timeManager.getHomeTimeZone()).isEqualTo(timeZone);
+  }
 
   @Test
   public void registeredAsSystemService() {
