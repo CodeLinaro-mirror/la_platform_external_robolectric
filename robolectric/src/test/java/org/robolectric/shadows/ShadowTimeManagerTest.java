@@ -457,4 +457,28 @@ public final class ShadowTimeManagerTest {
     TimeCapabilities capabilities = builder.build();
     assertThat(capabilities).isNotNull();
   }
+
+  @Test
+  @Config(minSdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void setTimeZoneCapabilityState_notificationsCapabilities_updatesState() {
+    TimeManager timeManager =
+        ApplicationProvider.getApplicationContext().getSystemService(TimeManager.class);
+    ShadowTimeManager shadowTimeManager = Shadow.extract(timeManager);
+
+    shadowTimeManager.setTimeZoneCapabilityState(
+        ShadowTimeManager.CONFIGURE_NOTIFICATIONS_ENABLED_CAPABILITY,
+        Capabilities.CAPABILITY_NOT_SUPPORTED);
+    shadowTimeManager.setTimeZoneCapabilityState(
+        ShadowTimeManager.CONFIGURE_TIME_ZONE_OFFSET_CHANGE_NOTIFICATIONS_ENABLED_CAPABILITY,
+        Capabilities.CAPABILITY_NOT_SUPPORTED);
+
+    TimeZoneCapabilitiesAndConfig config = timeManager.getTimeZoneCapabilitiesAndConfig();
+    assertThat(config.getCapabilities().getConfigureNotificationsEnabledCapability())
+        .isEqualTo(Capabilities.CAPABILITY_NOT_SUPPORTED);
+    assertThat(
+            config
+                .getCapabilities()
+                .getConfigureTimeZoneOffsetChangeNotificationsEnabledCapability())
+        .isEqualTo(Capabilities.CAPABILITY_NOT_SUPPORTED);
+  }
 }
