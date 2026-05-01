@@ -20,11 +20,14 @@ import android.view.MotionEvent;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.common.annotations.Beta;
 import com.google.common.base.Preconditions;
+import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
@@ -32,6 +35,8 @@ import javax.swing.UIManager;
 import org.robolectric.Robolectric;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.LooperMode.Mode;
+import org.robolectric.pluginapi.perf.Metadata;
+import org.robolectric.pluginapi.perf.PerfStatsReporter;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowChoreographer;
 import org.robolectric.shadows.ShadowLog;
@@ -41,6 +46,8 @@ import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowView;
 import org.robolectric.simulator.pluginapi.RemoteControl;
 import org.robolectric.simulator.pluginapi.ScreenRecorder;
+import org.robolectric.util.PerfStatsCollector;
+import org.robolectric.util.PerfStatsPublisher;
 import org.robolectric.util.inject.Injector;
 
 /** The main entry point for the Robolectric Simulator for use in existing Robolectric tests. */
@@ -48,6 +55,7 @@ import org.robolectric.util.inject.Injector;
 public final class Simulator {
 
   private SimulatorFrame simulatorFrame;
+  private SimulatorPanel simulatorPanel;
   private boolean headless = false;
   private float displayWidth;
   private float displayHeight;
@@ -56,6 +64,9 @@ public final class Simulator {
   private final Semaphore writingFrame = new Semaphore(1);
 
   private final Class<? extends Activity> activityClassToLaunch;
+  private Injector injector;
+  private PerfStatsCollector perfStatsCollector;
+  private PerfStatsPublisher perfStatsPublisher;
 
   public Simulator() {
     this(null);
@@ -64,6 +75,8 @@ public final class Simulator {
   public Simulator(Class<? extends Activity> activityClassToLaunch) {
     this.activityClassToLaunch = activityClassToLaunch;
     this.headless = GraphicsEnvironment.isHeadless();
+    this.simulatorPanel = new SimulatorPanel();
+    this.injector = new Injector.Builder(Looper.class.getClassLoader()).build();
   }
 
   public void start() {
@@ -74,6 +87,8 @@ public final class Simulator {
     ShadowChoreographer.setPaused(true);
     ShadowChoreographer.setFrameDelay(Duration.ofMillis(15));
     ShadowLog.setCaptureLogsEnabled(false);
+
+    setupPerfStats();
 
     if (this.activityClassToLaunch != null) {
       System.err.println("Launching " + this.activityClassToLaunch.getName());
@@ -126,36 +141,35 @@ public final class Simulator {
     Display display = displayManager.getDisplay(Display.DEFAULT_DISPLAY);
     this.displayWidth = display.getWidth();
     this.displayHeight = display.getHeight();
-    if (headless) {
-      return;
+    simulatorPanel.setPreferredSize(new Dimension((int) displayWidth, (int) displayHeight));
+    if (!headless) {
+      try {
+        UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+      } catch (Exception e) {
+        throw new RuntimeException(e);
+      }
+
+      final int apiLevel = RuntimeEnvironment.getApiLevel();
+      SwingUtilities.invokeLater(
+          () -> {
+            simulatorFrame =
+                new SimulatorFrame(
+                    simulatorPanel, (int) this.displayWidth, (int) this.displayHeight, apiLevel);
+            simulatorFrame.setVisible(true);
+            simulatorFrame.toFront();
+          });
     }
-    try {
-      UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-    } catch (Exception e) {
-      throw new RuntimeException(e);
-    }
-    final int apiLevel = RuntimeEnvironment.getApiLevel();
-    SwingUtilities.invokeLater(
-        () -> {
-          simulatorFrame =
-              new SimulatorFrame((int) this.displayWidth, (int) this.displayHeight, apiLevel);
-          simulatorFrame.setVisible(true);
-          simulatorFrame.toFront();
-        });
   }
 
   private void captureScreen() {
     final Bitmap bitmap =
         InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
-    if (!headless) {
-      SwingUtilities.invokeLater(
-          () -> {
-            simulatorFrame.getCanvas().drawBitmap(bitmap);
-            sendToScreenRecorder(bitmap);
-          });
-    } else {
-      sendToScreenRecorder(bitmap);
-    }
+    SwingUtilities.invokeLater(
+        () -> {
+          simulatorPanel.drawBitmap(bitmap);
+          sendToScreenRecorder(bitmap);
+          SimulatorPanelRegistry.register(simulatorPanel);
+        });
   }
 
   private void sendToScreenRecorder(Bitmap bitmap) {
@@ -185,7 +199,6 @@ public final class Simulator {
 
   private void connectRemoteControl() {
     // The default RemoteControl is a no-op stub.
-    Injector injector = new Injector.Builder(Looper.class.getClassLoader()).build();
     remoteControl = injector.getInstance(RemoteControl.class);
     remoteControl.connect(
         InstrumentationRegistry.getInstrumentation()
@@ -216,7 +229,6 @@ public final class Simulator {
       return;
     }
     // Use the class loader for an Android class.
-    Injector injector = new Injector.Builder(Looper.class.getClassLoader()).build();
     screenRecorder = injector.getInstance(ScreenRecorder.class);
     screenRecorder.start(
         videoPath,
@@ -234,6 +246,46 @@ public final class Simulator {
                   screenRecorder = null;
                   writingFrame.release();
                 }));
+  }
+
+  private void setupPerfStats() {
+    perfStatsCollector = PerfStatsCollector.getInstance();
+    perfStatsCollector.putMetadata(new Metadata(RuntimeEnvironment.getApiLevel()));
+    List<PerfStatsReporter> perfStatsReporters =
+        Arrays.asList(injector.getInstance(PerfStatsReporter[].class));
+    perfStatsPublisher = new PerfStatsPublisher(perfStatsReporters);
+    perfStatsPublisher.doFinalReportOnShutdown(
+        () -> {
+          // Reuse the shutdown hook to logMemoryAndCpu, otherwise output of perfstats can collide
+          // with
+          // logMemoryAndCpu if they both log to System.err
+          logMemoryAndCpu();
+          System.err.println();
+          // there is no test runner reporting the data, so report first here before the finalReport
+          // runs
+          perfStatsPublisher.report(perfStatsCollector);
+        });
+
+    if (perfStatsReporters.isEmpty()) {
+      // there won't be a perf stats shutdown hook - add our own here to log memory and CPU
+      Runtime.getRuntime().addShutdownHook(new Thread(Simulator::logMemoryAndCpu));
+    }
+  }
+
+  private static void logMemoryAndCpu() {
+    System.err.println();
+    System.err.printf(
+        "Java heap info: totalMemory %dm, maxMemory %dm%n",
+        (Runtime.getRuntime().totalMemory() / 1024 / 1024),
+        (Runtime.getRuntime().maxMemory() / 1024 / 1024));
+    ProcessHandle.current()
+        .info()
+        .totalCpuDuration()
+        .ifPresent(
+            duration -> {
+              System.err.printf(
+                  "Java process total CPU time: %.1fs%n", duration.toMillis() / 1000.0);
+            });
   }
 
   private static class SimulatorFrameCallback implements Choreographer.FrameCallback {
