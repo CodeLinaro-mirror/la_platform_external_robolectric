@@ -44,7 +44,10 @@ public class ShadowTimeManager {
       "configure_auto_detection_enabled_capability";
   public static final String CONFIGURE_GEO_DETECTION_CAPABILITY =
       "configure_geo_detection_capability";
-
+  public static final String CONFIGURE_NOTIFICATIONS_ENABLED_CAPABILITY =
+      "configure_notifications_enabled_capability";
+  public static final String CONFIGURE_TIME_ZONE_OFFSET_CHANGE_NOTIFICATIONS_ENABLED_CAPABILITY =
+      "configure_time_zone_offset_change_notifications_enabled_capability";
   public static final String SET_MANUAL_TIME_ZONE_CAPABILITY = "set_manual_time_zone_capability";
   public static final String SUGGEST_MANUAL_TIME_ZONE_CAPABILITY =
       "suggest_manual_time_zone_capability";
@@ -102,7 +105,10 @@ public class ShadowTimeManager {
           builder.setConfigureGeoDetectionEnabledCapability(value);
       case CONFIGURE_AUTO_DETECTION_ENABLED_CAPABILITY ->
           builder.setConfigureAutoDetectionEnabledCapability(value);
-
+      case CONFIGURE_NOTIFICATIONS_ENABLED_CAPABILITY ->
+          builder.setConfigureNotificationsEnabledCapability(value);
+      case CONFIGURE_TIME_ZONE_OFFSET_CHANGE_NOTIFICATIONS_ENABLED_CAPABILITY ->
+          builder.setConfigureTimeZoneOffsetChangeNotificationsEnabledCapability(value);
       case SET_MANUAL_TIME_ZONE_CAPABILITY -> builder.setSetManualTimeZoneCapability(value);
       case SUGGEST_MANUAL_TIME_ZONE_CAPABILITY -> builder.setSuggestManualTimeZoneCapability(value);
       default ->
@@ -363,8 +369,8 @@ public class ShadowTimeManager {
   public static void reset() {
     timeZoneCapabilities = createDefaultTimeZoneCapabilities();
     timeZoneConfiguration = null;
-    homeTimeZone = null;
     timeCapabilities = createDefaultTimeCapabilities();
+    homeTimeZone = null;
     timeConfiguration = null;
     timeState = null;
     timeZoneState = null;
