@@ -215,6 +215,7 @@ java_host_for_device {
         "//cts/tests/location:__pkg__",
         "//external/android_onboarding/java/com/android/onboarding/contracts/testing:__pkg__",
         "//external/android_onboarding/java/com/android/onboarding/testing:__pkg__",
+        "//external/deqp/android/package",
         "//external/jetpack-camera-app:__subpackages__",
         "//external/mobile-data-download/javatests:__pkg__",
         "//frameworks/base/packages/CredentialManager/wear/robotests:__pkg__",
