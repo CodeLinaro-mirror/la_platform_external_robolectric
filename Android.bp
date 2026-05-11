@@ -18,6 +18,7 @@ package {
         "//test/robolectric-extensions:__subpackages__",
         "//frameworks/base/packages/SettingsLib:__subpackages__",
         "//packages/apps/Settings/tests/robotests:__subpackages__",
+        "//frameworks/opt/wear/robolectric:__subpackages__",
     ],
     default_applicable_licenses: ["external_robolectric_license"],
 }
@@ -236,6 +237,7 @@ java_host_for_device {
         "//frameworks/opt/localepicker/tests:__pkg__",
         "//frameworks/opt/net/wifi/libs/WifiTrackerLib/tests:__pkg__",
         "//frameworks/opt/net/wifi/libs/WifiTrackerLib/tests:__pkg__",
+        "//frameworks/opt/wear/robolectric:__pkg__",
         "//frameworks/opt/wear/robotests:__pkg__",
         "//frameworks/opt/wear/signaldetector/robotests:__pkg__",
         "//packages/apps/Car/Cluster/DirectRenderingCluster/tests/robotests:__pkg__",
