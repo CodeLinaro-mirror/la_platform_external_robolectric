@@ -32,6 +32,7 @@ import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.reflector.Accessor;
+import org.robolectric.util.reflector.Constructor;
 import org.robolectric.util.reflector.ForType;
 
 // transliterated from
@@ -106,13 +107,40 @@ public class ShadowImageDecoder {
   private static ImageDecoder jniCreateDecoder(ImgStream imgStream) {
     CppImageDecoder cppImageDecoder = new CppImageDecoder(imgStream);
     long cppImageDecoderPtr = NATIVE_IMAGE_DECODER_REGISTRY.register(cppImageDecoder);
-    return ReflectionHelpers.callConstructor(
+
+    if (ReflectionHelpers.hasConstructor(
         ImageDecoder.class,
-        ClassParameter.from(long.class, cppImageDecoderPtr),
-        ClassParameter.from(int.class, imgStream.getWidth()),
-        ClassParameter.from(int.class, imgStream.getHeight()),
-        ClassParameter.from(boolean.class, imgStream.isAnimated()),
-        ClassParameter.from(boolean.class, imgStream.isNinePatch()));
+        long.class,
+        int.class,
+        int.class,
+        boolean.class,
+        boolean.class,
+        String.class,
+        ColorSpace.class,
+        Rect.class)) {
+      Rect padding = null;
+      if (imgStream.isNinePatch()) {
+        padding = new Rect(0, 0, 0, 0);
+      }
+      return reflector(ImageDecoderReflector.class)
+          .newImageDecoder(
+              cppImageDecoderPtr,
+              imgStream.getWidth(),
+              imgStream.getHeight(),
+              imgStream.isAnimated(),
+              imgStream.isNinePatch(),
+              imgStream.mimeType(),
+              ColorSpace.get(ColorSpace.Named.SRGB),
+              padding);
+    } else {
+      return reflector(ImageDecoderReflector.class)
+          .newImageDecoder(
+              cppImageDecoderPtr,
+              imgStream.getWidth(),
+              imgStream.getHeight(),
+              imgStream.isAnimated(),
+              imgStream.isNinePatch());
+    }
   }
 
   protected static ImageDecoder ImageDecoder_nCreateFd(
@@ -476,5 +504,20 @@ public class ShadowImageDecoder {
 
     @Accessor("mOwnsInputStream")
     void setOwnsInputStream(boolean value);
+
+    @Constructor
+    ImageDecoder newImageDecoder(
+        long nativePtr, int width, int height, boolean animated, boolean isNinePatch);
+
+    @Constructor
+    ImageDecoder newImageDecoder(
+        long nativePtr,
+        int width,
+        int height,
+        boolean animated,
+        boolean isNinePatch,
+        String mimeType,
+        ColorSpace defaultColorSpace,
+        Rect padding);
   }
 }
