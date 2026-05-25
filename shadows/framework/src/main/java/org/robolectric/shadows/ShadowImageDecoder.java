@@ -1,10 +1,10 @@
 package org.robolectric.shadows;
 
 import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
-import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static org.robolectric.util.reflector.Reflector.reflector;
 import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
@@ -439,8 +439,7 @@ public class ShadowImageDecoder {
         decodeAsAlphaMask,
         null);
   }
-
-  @Implementation(minSdk = POST_BAKLAVA)
+  @Implementation(minSdk = CINNAMON_BUN, maxSdk = CINNAMON_BUN)
   protected static Bitmap nDecodeBitmap(
       long nativePtr,
       ImageDecoder decoder,
@@ -469,6 +468,33 @@ public class ShadowImageDecoder {
         unpremulRequired,
         conserveMemory,
         decodeAsAlphaMask,
+        null);
+  }
+
+  @Implementation(minSdk = POST_BAKLAVA)
+  protected static Bitmap nDecodeBitmap(
+      long nativePtr,
+      ImageDecoder decoder,
+      int width,
+      int height,
+      Rect cropRect,
+      int allocator,
+      int flags,
+      long desiredColorSpace,
+      long allocationLimit)
+      throws IOException {
+    return ImageDecoder_nDecodeBitmap(
+        nativePtr,
+        decoder,
+        /* doPostProcess= */ false,
+        width,
+        height,
+        cropRect,
+        /* mutable= */ false,
+        allocator,
+        /* unpremulRequired= */ false,
+        /* conserveMemory= */ false,
+        /* decodeAsAlphaMask= */ false,
         null);
   }
 
