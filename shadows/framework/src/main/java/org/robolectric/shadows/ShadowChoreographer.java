@@ -294,6 +294,12 @@ public abstract class ShadowChoreographer {
 
     @Accessor("mFrameInfo")
     Object /* FrameInfo */ getFrameInfo();
+
+    @Accessor("mAnimationTime")
+    Object /* AnimationTime */ getAnimationTime();
+
+    @Direct
+    boolean isNoMoreResyncFlagEnabled();
   }
 
   /** Accessor interface for {@link Choreographer}'s CallbackQueue internals */

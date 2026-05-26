@@ -127,6 +127,12 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
       ShadowDisplayEventReceiver shadowReceiver = Shadow.extract(receiver);
       shadowReceiver.resetState();
     }
+
+    if (RuntimeEnvironment.getApiLevel() >= POST_BAKLAVA &&
+        choreographerReflector.isNoMoreResyncFlagEnabled()) {
+      ReflectionHelpers.callInstanceMethod(
+          choreographerReflector.getAnimationTime(), "reset");
+    }
   }
 
   /**
