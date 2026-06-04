@@ -3,7 +3,6 @@ package org.robolectric.android.internal;
 import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
-import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static org.robolectric.shadow.api.Shadow.newInstanceOf;
@@ -68,7 +67,6 @@ import org.robolectric.annotation.SQLiteMode;
 import org.robolectric.annotation.experimental.LazyApplication.LazyLoad;
 import org.robolectric.config.ConfigurationRegistry;
 import org.robolectric.fakes.FakeMediaProvider;
-import org.robolectric.internal.ClassTracker;
 import org.robolectric.internal.ShadowProvider;
 import org.robolectric.internal.TestEnvironment;
 import org.robolectric.manifest.AndroidManifest;
@@ -104,6 +102,7 @@ import org.robolectric.util.reflector.Accessor;
 import org.robolectric.util.reflector.Constructor;
 import org.robolectric.util.reflector.ForType;
 import org.robolectric.util.reflector.Static;
+import org.robolectric.versioning.AndroidVersions;
 
 @SuppressLint("NewApi")
 public class AndroidTestEnvironment implements TestEnvironment {
@@ -301,12 +300,6 @@ public class AndroidTestEnvironment implements TestEnvironment {
       Instrumentation androidInstrumentation) {
     ActivityThread activityThread = (ActivityThread) RuntimeEnvironment.getActivityThread();
 
-    // Starting in Android V and above, the native runtime does not support begin lazy-loaded, it
-    // must be loaded upfront.
-    if (shouldLoadNativeRuntime() && RuntimeEnvironment.getApiLevel() >= VANILLA_ICE_CREAM) {
-      DefaultNativeRuntimeLoader.injectAndLoad();
-    }
-
     Context systemContextImpl =
         reflector(ContextImplReflector.class).createSystemContext(activityThread);
     RuntimeEnvironment.systemContext = systemContextImpl;
@@ -404,7 +397,7 @@ public class AndroidTestEnvironment implements TestEnvironment {
     if (apiLevel >= VANILLA_ICE_CREAM) {
       // Adds loggableChanges parameter.
       reflector(AppCompatCallbacksReflector.class).install(new long[0], new long[0]);
-    } else if (apiLevel >= R) {
+    } else if (apiLevel >= AndroidVersions.R.SDK_INT) {
       // Invoke the previous version.
       reflector(AppCompatCallbacksReflector.class).install(new long[0]);
     }
@@ -634,7 +627,7 @@ public class AndroidTestEnvironment implements TestEnvironment {
     List<Throwable> exceptions = new ArrayList<>();
     for (ShadowProvider provider : shadowProviders) {
       try {
-        provider.reset((ClassTracker) Instrumentation.class.getClassLoader());
+        provider.reset();
       } catch (Throwable e) {
         exceptions.add(e);
       }

@@ -6,7 +6,7 @@ import java.util.Map;
 
 public interface ShadowProvider {
 
-  void reset(ClassTracker classTracker);
+  void reset();
 
   String[] getProvidedPackageNames();
 

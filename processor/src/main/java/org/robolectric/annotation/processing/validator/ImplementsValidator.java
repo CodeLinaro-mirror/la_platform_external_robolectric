@@ -108,6 +108,8 @@ public class ImplementsValidator extends Validator {
     int maxSdk = maxSdkVal == null ? -1 : Helpers.getAnnotationIntValue(maxSdkVal);
 
     AnnotationValue shadowPickerValue = Helpers.getAnnotationTypeMirrorValue(am, "shadowPicker");
+    AnnotationValue isInAndroidSdkVal = Helpers.getAnnotationTypeMirrorValue(am, "isInAndroidSdk");
+    boolean isInAndroidSdk = isInAndroidSdkVal == null || (boolean) isInAndroidSdkVal.getValue();
 
     TypeElement shadowPickerTypeElement =
         shadowPickerValue == null
@@ -146,7 +148,9 @@ public class ImplementsValidator extends Validator {
     }
 
     String sdkClassNameFq = sdkClassNameFq(av, cv);
-    validateShadow(sdkClassNameFq, shadowType, minSdk, maxSdk, allowInDev);
+    if (isInAndroidSdk) {
+      validateShadow(sdkClassNameFq, shadowType, minSdk, maxSdk, allowInDev);
+    }
 
     return null;
   }
@@ -262,19 +266,10 @@ public class ImplementsValidator extends Validator {
     }
 
     Implementation implementation = methodElement.getAnnotation(Implementation.class);
-    Filter filter = methodElement.getAnnotation(Filter.class);
-
-    if (implementation != null || filter != null) {
+    if (implementation != null) {
       Problems problems = new Problems(this.checkKind);
-      List<SdkStore.Sdk> sdks;
 
-      if (implementation != null) {
-        sdks = sdkStore.sdksMatching(implementation, classMinSdk, classMaxSdk);
-      } else {
-        sdks = sdkStore.sdksMatching(filter, classMinSdk, classMaxSdk);
-      }
-
-      for (SdkStore.Sdk sdk : sdks) {
+      for (SdkStore.Sdk sdk : sdkStore.sdksMatching(implementation, classMinSdk, classMaxSdk)) {
         String problem = sdk.verifyMethod(sdkClassName, methodElement, allowInDev);
         if (problem != null) {
           problems.add(problem, sdk.sdkInfo.apiLevel);
@@ -304,8 +299,7 @@ public class ImplementsValidator extends Validator {
       Kind kind = sdkCheckMode == SdkCheckMode.WARN ? Kind.WARNING : Kind.ERROR;
       Problems problems = new Problems(kind);
 
-      for (SdkStore.Sdk sdk :
-          sdkStore.sdksMatching((Implementation) null, classMinSdk, classMaxSdk)) {
+      for (SdkStore.Sdk sdk : sdkStore.sdksMatching(null, classMinSdk, classMaxSdk)) {
         String problem = sdk.verifyMethod(sdkClassName, methodElement, allowInDev);
         if (problem == null && sdk.getClassInfo(sdkClassName) != null) {
           problems.add(

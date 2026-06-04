@@ -8,13 +8,13 @@ import java.lang.reflect.Method;
 public class RobolectricInternals {
 
   @SuppressWarnings("UnusedDeclaration")
-  private static volatile ClassHandler classHandler; // initialized via magic by AndroidSandbox
+  private static ClassHandler classHandler; // initialized via magic by AndroidSandbox
 
   @SuppressWarnings("UnusedDeclaration")
-  private static volatile ShadowInvalidator shadowInvalidator;
+  private static ShadowInvalidator shadowInvalidator;
 
   @SuppressWarnings("UnusedDeclaration")
-  private static volatile ClassLoader classLoader;
+  private static ClassLoader classLoader;
 
   @SuppressWarnings("UnusedDeclaration")
   public static void classInitializing(Class<?> clazz) {

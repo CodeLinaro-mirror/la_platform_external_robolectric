@@ -8,6 +8,7 @@ import android.app.time.Capabilities;
 import android.app.time.Capabilities.CapabilityState;
 import android.app.time.ExternalTimeSuggestion;
 import android.app.time.TimeCapabilities;
+import android.app.time.TimeCapabilitiesAndConfig;
 import android.app.time.TimeConfiguration;
 import android.app.time.TimeManager;
 import android.app.time.TimeState;
@@ -52,12 +53,13 @@ public class ShadowTimeManager {
       "suggest_manual_time_zone_capability";
 
   // Time capability constants
-  // Time capability constants
   public static final String CONFIGURE_TIME_AUTO_DETECTION_ENABLED_CAPABILITY =
       "configure_time_auto_detection_enabled_capability";
   public static final String SET_MANUAL_TIME_CAPABILITY = "set_manual_time_capability";
   private static TimeZoneCapabilities timeZoneCapabilities = createDefaultTimeZoneCapabilities();
   private static TimeZoneConfiguration timeZoneConfiguration;
+
+  private static TimeZone homeTimeZone;
   private static TimeCapabilities timeCapabilities = createDefaultTimeCapabilities();
   private static TimeConfiguration timeConfiguration;
   private static ExternalTimeSuggestion lastExternalTimeSuggestion;
@@ -88,8 +90,6 @@ public class ShadowTimeManager {
   public void setTimeZoneState(Object state) {
     timeZoneState = state;
   }
-
-  private static TimeZone homeTimeZone;
 
   /**
    * Sets the state of a specific Time Zone capability.
@@ -197,14 +197,13 @@ public class ShadowTimeManager {
 
   @Implementation
   @SystemApi
-  protected @ClassName("android.app.time.TimeCapabilitiesAndConfig") Object
-      getTimeCapabilitiesAndConfig() throws ClassNotFoundException {
+  protected TimeCapabilitiesAndConfig getTimeCapabilitiesAndConfig() {
     if (timeConfiguration == null) {
       timeConfiguration = new TimeConfiguration.Builder().setAutoDetectionEnabled(true).build();
     }
 
     return ReflectionHelpers.callConstructor(
-        Class.forName("android.app.time.TimeCapabilitiesAndConfig"),
+        TimeCapabilitiesAndConfig.class,
         ClassParameter.from(TimeCapabilities.class, timeCapabilities),
         ClassParameter.from(TimeConfiguration.class, timeConfiguration));
   }
@@ -246,19 +245,19 @@ public class ShadowTimeManager {
     lastExternalTimeSuggestion = timeSuggestion;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected @ClassName("android.app.time.TimeState") Object getTimeState() {
     return timeState;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected boolean confirmTime(@ClassName("android.app.time.UnixEpochTime") Object unixEpochTime) {
     Objects.requireNonNull(unixEpochTime);
     lastConfirmedTime = unixEpochTime;
     return true;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected boolean setManualTime(
       @ClassName("android.app.time.UnixEpochTime") Object unixEpochTime) {
     Objects.requireNonNull(unixEpochTime);
@@ -266,12 +265,12 @@ public class ShadowTimeManager {
     return true;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected @ClassName("android.app.time.TimeZoneState") Object getTimeZoneState() {
     return timeZoneState;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected boolean confirmTimeZone(String timeZoneId) {
     Objects.requireNonNull(timeZoneId);
     lastConfirmedTimeZone = timeZoneId;
@@ -287,7 +286,7 @@ public class ShadowTimeManager {
     homeTimeZone = timeZone;
   }
 
-  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
+  @Implementation
   protected boolean setManualTimeZone(String timeZoneId) {
     Objects.requireNonNull(timeZoneId);
     lastManualTimeZone = timeZoneId;

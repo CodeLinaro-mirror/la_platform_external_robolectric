@@ -16,7 +16,6 @@ import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.robolectric.android.AndroidSdkShadowMatcher;
 import org.robolectric.annotation.Implements;
-import org.robolectric.internal.ClassTracker;
 import org.robolectric.internal.ShadowProvider;
 import org.robolectric.sandbox.ShadowMatcher;
 import org.robolectric.shadow.api.ShadowPicker;
@@ -44,7 +43,7 @@ public class ShadowMapTest {
         Collections.singletonList(
             new ShadowProvider() {
               @Override
-              public void reset(ClassTracker classTracker) {}
+              public void reset() {}
 
               @Override
               public String[] getProvidedPackageNames() {
@@ -127,7 +126,7 @@ public class ShadowMapTest {
         ImmutableList.of(
             new ShadowProvider() {
               @Override
-              public void reset(ClassTracker classTracker) {}
+              public void reset() {}
 
               @Override
               public String[] getProvidedPackageNames() {
@@ -158,7 +157,7 @@ public class ShadowMapTest {
         ImmutableList.of(
             new ShadowProvider() {
               @Override
-              public void reset(ClassTracker classTracker) {}
+              public void reset() {}
 
               @Override
               public String[] getProvidedPackageNames() {
