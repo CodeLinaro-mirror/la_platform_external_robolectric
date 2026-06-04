@@ -70,7 +70,8 @@ public class ShadowPausedNoVsyncChoreographer extends ShadowPausedChoreographer 
           reflector(ChoreographerReflector.class, realChoreographer);
       long lastFrameNanos;
       if (parentReflector.isNoMoreResyncFlagEnabled()) {
-        lastFrameNanos = realChoreographer.getLastFrameTimeNanos();
+        lastFrameNanos = ReflectionHelpers.callInstanceMethod(
+            parentReflector.getAnimationTime(), "getLastVsyncNanos");
       } else {
         lastFrameNanos = choreographerReflector.getLastFrameTimeNanos();
       }
