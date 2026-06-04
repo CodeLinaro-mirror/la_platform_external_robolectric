@@ -9,7 +9,6 @@ import static android.os.Build.VERSION_CODES.S_V2;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
 import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 
-import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.database.sqlite.SQLiteAbortException;
 import android.database.sqlite.SQLiteAccessPermException;
@@ -116,12 +115,12 @@ public class ShadowLegacySQLiteConnection extends ShadowSQLiteConnection {
     CONNECTIONS.close(connectionPtr);
   }
 
-  @Implementation(maxSdk = CINNAMON_BUN)
+  @Implementation(maxSdk = BAKLAVA)
   protected static void nativeFinalizeStatement(long connectionPtr, long statementPtr) {
     CONNECTIONS.finalizeStmt(connectionPtr, statementPtr);
   }
 
-  @Implementation(minSdk = POST_BAKLAVA)
+  @Implementation(minSdk = CINNAMON_BUN)
   protected static void nativeFinalizeStatement(long statementPtr) {
     CONNECTIONS.finalizeStmt(statementPtr);
   }
