@@ -34,7 +34,7 @@ import static android.os.Build.VERSION_CODES.TIRAMISU;
 import static java.util.Objects.requireNonNull;
 import static org.robolectric.annotation.GetInstallerPackageNameMode.Mode.REALISTIC;
 import static org.robolectric.util.reflector.Reflector.reflector;
-import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.Manifest.permission;
 import android.annotation.DrawableRes;
@@ -1486,26 +1486,15 @@ public class ShadowApplicationPackageManager extends ShadowPackageManager {
     return getPackageUid(packageName, (int) ((PackageInfoFlags) flags).getValue());
   }
 
-  @Implementation(minSdk = TIRAMISU)
-  protected int getPackageUidAsUser(
-      String packageName,
-      @ClassName("android.content.pm.PackageManager$PackageInfoFlags") Object flags,
-      int userId)
-      throws NameNotFoundException {
-    // UserId is ignored because we don't currently support multi-profile calls.
-    return getPackageUidAsUser(packageName, (int) ((PackageInfoFlags) flags).getValue());
-  }
-
   @Implementation(minSdk = N)
   protected int getPackageUidAsUser(String packageName, int userId) throws NameNotFoundException {
-    return getPackageUidAsUser(packageName, /* flags= */ 0, userId);
+    return 0;
   }
 
   @Implementation(minSdk = N)
   protected int getPackageUidAsUser(String packageName, int flags, int userId)
       throws NameNotFoundException {
-    // UserId is ignored because we don't currently support multi-profile calls.
-    return getPackageUid(packageName, flags);
+    return 0;
   }
 
   /**
@@ -1893,7 +1882,7 @@ public class ShadowApplicationPackageManager extends ShadowPackageManager {
   /**
    * Behaves as {@link #resolveActivity(Intent, int)} and currently ignores userId and resolvedType
    */
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = POST_BAKLAVA)
   protected ResolveInfo resolveActivityAsUser(
       Intent intent,
       String resolvedType,
@@ -1987,6 +1976,7 @@ public class ShadowApplicationPackageManager extends ShadowPackageManager {
       throws NameNotFoundException {
     return getResourcesForApplication(activityName.getPackageName());
   }
+
 
   @Implementation
   protected Resources getResourcesForApplicationAsUser(String appPackageName, int userId)

@@ -6,7 +6,7 @@ import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static org.robolectric.util.reflector.Reflector.reflector;
-import static org.robolectric.versioning.VersionCalculator.POST_CINNAMON_BUN;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.content.res.AssetManager;
 import android.content.res.AssetManager.AssetInputStream;
@@ -439,7 +439,7 @@ public class ShadowImageDecoder {
         decodeAsAlphaMask,
         null);
   }
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = CINNAMON_BUN, maxSdk = CINNAMON_BUN)
   protected static Bitmap nDecodeBitmap(
       long nativePtr,
       ImageDecoder decoder,
@@ -471,7 +471,7 @@ public class ShadowImageDecoder {
         null);
   }
 
-  @Implementation(minSdk = POST_CINNAMON_BUN)
+  @Implementation(minSdk = POST_BAKLAVA)
   protected static Bitmap nDecodeBitmap(
       long nativePtr,
       ImageDecoder decoder,

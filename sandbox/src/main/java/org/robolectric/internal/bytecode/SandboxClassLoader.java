@@ -19,7 +19,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.inject.Inject;
-import org.robolectric.internal.ClassTracker;
 import org.robolectric.util.Logger;
 import org.robolectric.util.PerfStatsCollector;
 
@@ -27,7 +26,7 @@ import org.robolectric.util.PerfStatsCollector;
  * Class loader that modifies the bytecode of Android classes to insert calls to Robolectric's
  * shadow classes.
  */
-public class SandboxClassLoader extends URLClassLoader implements ClassTracker {
+public class SandboxClassLoader extends URLClassLoader {
   // The directory where instrumented class files will be dumped
   private static final String DUMP_CLASSES_PROPERTY = "robolectric.dumpClassesDirectory";
 
@@ -149,13 +148,8 @@ public class SandboxClassLoader extends URLClassLoader implements ClassTracker {
     InputStream fromUrlsClassLoader = resourceProvider.getResourceAsStream(resName);
     if (fromUrlsClassLoader != null) {
       if (LOG_RESOURCE_USAGE) {
-        String packageName = className.replace('/', '.');
-        int lastDotIndex = packageName.lastIndexOf('.');
-        if (lastDotIndex != -1) {
-          packageName = packageName.substring(0, lastDotIndex);
-        }
         PerfStatsCollector.getInstance()
-            .incrementCount("SandboxClassLoader.packageLoaded " + packageName);
+            .incrementCount("SandboxClassLoader.classResourceLoaded " + className);
       }
       return fromUrlsClassLoader;
     }
@@ -199,14 +193,6 @@ public class SandboxClassLoader extends URLClassLoader implements ClassTracker {
 
       return loadedClass;
     }
-  }
-
-  @Override
-  public boolean isClassLoaded(String className) {
-    if (className == null) {
-      return false;
-    }
-    return findLoadedClass(className) != null;
   }
 
   private Class<?> maybeInstrumentClass(String className) throws ClassNotFoundException {

@@ -34,7 +34,7 @@ public class TimeCapabilitiesBuilder {
   public TimeCapabilitiesBuilder setConfigureAutoDetectionEnabledCapability(
       @CapabilityState int value) {
     if (RuntimeEnvironment.getApiLevel() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      TimeCapabilities.Builder unused = builder.setConfigureAutoDetectionEnabledCapability(value);
+      var unused = builder.setConfigureAutoDetectionEnabledCapability(value);
     } else if (hasMethod("setConfigureAutoDetectionEnabledCapability", int.class)) {
       ReflectionHelpers.callInstanceMethod(
           builder,
@@ -52,7 +52,7 @@ public class TimeCapabilitiesBuilder {
   @CanIgnoreReturnValue
   public TimeCapabilitiesBuilder setSetManualTimeCapability(@CapabilityState int value) {
     if (RuntimeEnvironment.getApiLevel() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      TimeCapabilities.Builder unused = builder.setSetManualTimeCapability(value);
+      var unused = builder.setSetManualTimeCapability(value);
     } else if (hasMethod("setSuggestManualTimeCapability", int.class)) {
       ReflectionHelpers.callInstanceMethod(
           builder, "setSuggestManualTimeCapability", ClassParameter.from(int.class, value));

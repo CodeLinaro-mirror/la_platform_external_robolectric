@@ -23,7 +23,7 @@ import static org.robolectric.res.android.Util.JNI_FALSE;
 import static org.robolectric.res.android.Util.JNI_TRUE;
 import static org.robolectric.res.android.Util.isTruthy;
 import static org.robolectric.util.reflector.Reflector.reflector;
-import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.annotation.AnyRes;
 import android.annotation.ArrayRes;
@@ -1317,7 +1317,7 @@ public class ShadowArscAssetManager9 extends ShadowAssetManager.ArscBase {
     return array;
   }
 
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = POST_BAKLAVA)
   protected static @Nullable Configuration[] nativeGetResourceConfigurations(long ptr) {
     return nativeGetSizeConfigurations(ptr);
   }

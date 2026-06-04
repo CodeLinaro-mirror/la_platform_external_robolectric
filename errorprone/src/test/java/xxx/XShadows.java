@@ -12,7 +12,6 @@ import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import java.util.Collection;
 import java.util.Map;
-import org.robolectric.internal.ClassTracker;
 
 /**
  * Fake {@link org.robolectric.internal.ShadowProvider} for testing {@link
@@ -60,7 +59,7 @@ public class XShadows implements org.robolectric.internal.ShadowProvider {
   }
 
   @Override
-  public void reset(ClassTracker classTracker) {}
+  public void reset() {}
 
   @Override
   public Collection<Map.Entry<String, String>> getShadows() {
