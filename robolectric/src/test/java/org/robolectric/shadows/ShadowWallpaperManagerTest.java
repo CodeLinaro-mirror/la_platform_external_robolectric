@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.O;
@@ -12,6 +13,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
+import android.app.wallpaper.WallpaperDescription;
 import android.content.ComponentName;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -20,6 +22,7 @@ import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.ParcelFileDescriptor;
+import android.util.SparseArray;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.io.ByteStreams;
@@ -31,6 +34,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -38,11 +42,13 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.GraphicsMode.Mode;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
 import org.robolectric.shadows.ShadowWallpaperManager.WallpaperCommandRecord;
 
 @RunWith(AndroidJUnit4.class)
 @GraphicsMode(Mode.LEGACY)
 public class ShadowWallpaperManagerTest {
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
 
   private static final Bitmap TEST_IMAGE_1 = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
 
@@ -53,6 +59,10 @@ public class ShadowWallpaperManagerTest {
   private static final Rect TEST_VISIBLE_CROP_HINT_1 = new Rect(1, 2, 3, 4);
 
   private static final Rect TEST_VISIBLE_CROP_HINT_2 = new Rect(5, 6, 7, 8);
+
+  private static final Rect TEST_VISIBLE_CROP_HINT_3 = new Rect(11, 22, 33, 44);
+
+  private static final Rect TEST_VISIBLE_CROP_HINT_4 = new Rect(55, 66, 77, 88);
 
   private static final int UNSUPPORTED_FLAG = 0x100; // neither FLAG_SYSTEM nor FLAG_LOCK
 
@@ -340,6 +350,61 @@ public class ShadowWallpaperManagerTest {
   }
 
   @Test
+  @Config(minSdk = BAKLAVA)
+  public void
+      setBitmapWithDescription_multipleCropHintsWithFlagLock_shouldCacheMutipleCropHintsInMemory()
+          throws Exception {
+    // create crop hints map
+    SparseArray<Rect> cropMap = new SparseArray<>();
+    cropMap.put(WallpaperManager.ORIENTATION_PORTRAIT, TEST_VISIBLE_CROP_HINT_1);
+    cropMap.put(WallpaperManager.ORIENTATION_LANDSCAPE, TEST_VISIBLE_CROP_HINT_2);
+    cropMap.put(WallpaperManager.ORIENTATION_SQUARE_PORTRAIT, TEST_VISIBLE_CROP_HINT_3);
+    cropMap.put(WallpaperManager.ORIENTATION_SQUARE_LANDSCAPE, TEST_VISIBLE_CROP_HINT_4);
+    WallpaperDescription description =
+        new WallpaperDescription.Builder().setCropHints(cropMap).build();
+
+    int result =
+        manager.setBitmapWithDescription(
+            TEST_IMAGE_1, description, /* allowBackup= */ false, WallpaperManager.FLAG_LOCK);
+
+    assertThat(result).isEqualTo(1);
+    assertThat(shadowOf(manager).getDescription(WallpaperManager.FLAG_LOCK)).isEqualTo(description);
+    SparseArray<Rect> flagLockCropHints =
+        shadowOf(manager).getCropHints(WallpaperManager.FLAG_LOCK);
+    SparseArray<Rect> flagSystemCropHints =
+        shadowOf(manager).getCropHints(WallpaperManager.FLAG_SYSTEM);
+    assertThat(flagLockCropHints).isNotNull();
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_PORTRAIT))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_1);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_LANDSCAPE))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_2);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_SQUARE_PORTRAIT))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_3);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_SQUARE_LANDSCAPE))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_4);
+    assertThat(flagSystemCropHints).isNull();
+    cropMap.clear();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void setBitmap_shouldUpdateBackupEligibility() throws Exception {
+    manager.setBitmap(
+        TEST_IMAGE_1,
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ true,
+        WallpaperManager.FLAG_SYSTEM);
+    manager.setBitmap(
+        TEST_IMAGE_2,
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ true,
+        WallpaperManager.FLAG_LOCK);
+
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_SYSTEM)).isTrue();
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_LOCK)).isTrue();
+  }
+
+  @Test
   @Config(minSdk = N)
   public void getWallpaperFile_flagSystem_nothingCached_shouldReturnNull() {
     assertThat(manager.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)).isNull();
@@ -389,6 +454,22 @@ public class ShadowWallpaperManagerTest {
   @Config(minSdk = N)
   public void getWallpaperFile_unsupportedFlag_shouldReturnNull() {
     assertThat(manager.getWallpaperFile(UNSUPPORTED_FLAG)).isNull();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void getWallpaperFile_getCropped_shouldReturnParcelFileDescriptor() throws Exception {
+    manager.setBitmap(
+        TEST_IMAGE_1,
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ false,
+        WallpaperManager.FLAG_SYSTEM);
+
+    try (ParcelFileDescriptor parcelFileDescriptor =
+        manager.getWallpaperFile(WallpaperManager.FLAG_SYSTEM, /* getCropped= */ true)) {
+      assertThat(getBytesFromFileDescriptor(parcelFileDescriptor.getFileDescriptor()))
+          .isEqualTo(getBytesFromBitmap(TEST_IMAGE_1));
+    }
   }
 
   @Test
@@ -511,6 +592,64 @@ public class ShadowWallpaperManagerTest {
     assertThat(shadowOf(manager).getBitmap(WallpaperManager.FLAG_LOCK)).isNull();
     assertThat(shadowOf(manager).getBitmap(WallpaperManager.FLAG_SYSTEM)).isNull();
     assertThat(shadowOf(manager).getBitmap(UNSUPPORTED_FLAG)).isNull();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void setStream_shouldUpdateBackupEligibility() throws Exception {
+    manager.setStream(
+        new ByteArrayInputStream(getBytesFromBitmap(TEST_IMAGE_1)),
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ true,
+        WallpaperManager.FLAG_SYSTEM);
+    manager.setStream(
+        new ByteArrayInputStream(getBytesFromBitmap(TEST_IMAGE_2)),
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ true,
+        WallpaperManager.FLAG_LOCK);
+
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_SYSTEM)).isTrue();
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_LOCK)).isTrue();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void
+      setStreamWithDescription_multipleCropHintsWithFlagLock_shouldCacheMutipleCropHintsInMemory()
+          throws Exception {
+    // create crop hints map
+    SparseArray<Rect> cropMap = new SparseArray<>();
+    cropMap.put(WallpaperManager.ORIENTATION_PORTRAIT, TEST_VISIBLE_CROP_HINT_1);
+    cropMap.put(WallpaperManager.ORIENTATION_LANDSCAPE, TEST_VISIBLE_CROP_HINT_2);
+    cropMap.put(WallpaperManager.ORIENTATION_SQUARE_PORTRAIT, TEST_VISIBLE_CROP_HINT_3);
+    cropMap.put(WallpaperManager.ORIENTATION_SQUARE_LANDSCAPE, TEST_VISIBLE_CROP_HINT_4);
+    WallpaperDescription description =
+        new WallpaperDescription.Builder().setCropHints(cropMap).build();
+
+    int result =
+        manager.setStreamWithDescription(
+            new ByteArrayInputStream(getBytesFromBitmap(TEST_IMAGE_1)),
+            description,
+            /* allowBackup= */ false,
+            WallpaperManager.FLAG_LOCK);
+
+    assertThat(result).isEqualTo(1);
+    assertThat(shadowOf(manager).getDescription(WallpaperManager.FLAG_LOCK)).isEqualTo(description);
+    SparseArray<Rect> flagLockCropHints =
+        shadowOf(manager).getCropHints(WallpaperManager.FLAG_LOCK);
+    SparseArray<Rect> flagSystemCropHints =
+        shadowOf(manager).getCropHints(WallpaperManager.FLAG_SYSTEM);
+    assertThat(flagLockCropHints).isNotNull();
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_PORTRAIT))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_1);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_LANDSCAPE))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_2);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_SQUARE_PORTRAIT))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_3);
+    assertThat(flagLockCropHints.get(WallpaperManager.ORIENTATION_SQUARE_LANDSCAPE))
+        .isEqualTo(TEST_VISIBLE_CROP_HINT_4);
+    assertThat(flagSystemCropHints).isNull();
+    cropMap.clear();
   }
 
   @Test
@@ -689,8 +828,8 @@ public class ShadowWallpaperManagerTest {
   @Test
   @Config(minSdk = O)
   public void wallpaperManager_activityContextEnabled_retrievesSameWallpaper() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
+
     try (ActivityController<Activity> controller =
         Robolectric.buildActivity(Activity.class).setup()) {
       Activity activity = controller.get();
@@ -706,8 +845,31 @@ public class ShadowWallpaperManagerTest {
       WallpaperInfo activityWallpaper = activityWallpaperManager.getWallpaperInfo();
 
       assertThat(activityWallpaper).isEqualTo(applicationWallpaper);
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
     }
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void isWallpaperBackupEligible_neverSetBitmap_returnsFalse() throws Exception {
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_SYSTEM)).isFalse();
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_LOCK)).isFalse();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void isWallpaperBackupEligible_notAllowBackup_returnsFalse() throws Exception {
+    manager.setBitmap(
+        TEST_IMAGE_1,
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ false,
+        WallpaperManager.FLAG_SYSTEM);
+    manager.setBitmap(
+        TEST_IMAGE_2,
+        /* visibleCropHint= */ null,
+        /* allowBackup= */ false,
+        WallpaperManager.FLAG_SYSTEM);
+
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_SYSTEM)).isFalse();
+    assertThat(manager.isWallpaperBackupEligible(WallpaperManager.FLAG_LOCK)).isFalse();
   }
 }

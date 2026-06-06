@@ -1,5 +1,10 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.Q;
+import static org.robolectric.RuntimeEnvironment.getApiLevel;
+import static org.robolectric.util.reflector.Reflector.reflector;
+
 import android.content.Intent;
 import android.net.Uri;
 import android.os.RemoteException;
@@ -8,21 +13,17 @@ import android.telecom.PhoneAccountHandle;
 import com.android.internal.telecom.ICallRedirectionAdapter;
 import com.android.internal.telecom.ICallRedirectionService;
 import java.util.Optional;
-import org.robolectric.annotation.Implementation;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
-import org.robolectric.annotation.ReflectorObject;
 import org.robolectric.annotation.Resetter;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
-import org.robolectric.versioning.AndroidVersions.Q;
 
 /** Robolectric shadow to support {@link CallRedirectionService}. */
-@Implements(value = CallRedirectionService.class, minSdk = Q.SDK_INT)
+@Implements(value = CallRedirectionService.class, minSdk = Q)
 public class ShadowCallRedirectionService {
   @RealObject CallRedirectionService callRedirectionService;
-  @ReflectorObject protected CallRedirectionServiceReflector callRedirectionServiceReflector;
 
   private static Optional<RedirectionResult> lastRedirectionResult = Optional.empty();
 
@@ -32,14 +33,25 @@ public class ShadowCallRedirectionService {
    */
   public void placeCall(
       Uri uri, PhoneAccountHandle phoneAccountHandle, boolean allowInteractiveResponse) {
-    ICallRedirectionService.Stub binder =
-        (ICallRedirectionService.Stub) callRedirectionService.onBind(new Intent());
+    ICallRedirectionService binder =
+        (ICallRedirectionService) callRedirectionService.onBind(new Intent());
+    ICallRedirectionServiceReflector binderReflector =
+        reflector(ICallRedirectionServiceReflector.class, binder);
     try {
-      binder.placeCall(
-          ReflectionHelpers.createNullProxy(ICallRedirectionAdapter.class),
-          uri,
-          phoneAccountHandle,
-          allowInteractiveResponse);
+      if (getApiLevel() <= BAKLAVA) {
+        binderReflector.placeCall(
+            ReflectionHelpers.createNullProxy(ICallRedirectionAdapter.class),
+            uri,
+            phoneAccountHandle,
+            allowInteractiveResponse);
+      } else {
+        binderReflector.placeCall(
+            ReflectionHelpers.createNullProxy(ICallRedirectionAdapter.class),
+            uri,
+            uri,
+            phoneAccountHandle,
+            allowInteractiveResponse);
+      }
     } catch (RemoteException e) {
       throw new AssertionError(e);
     }
@@ -59,42 +71,46 @@ public class ShadowCallRedirectionService {
     lastRedirectionResult = Optional.empty();
   }
 
-  @Implementation
+  @Filter
   protected void redirectCall(
       Uri handle, PhoneAccountHandle initialPhoneAccount, boolean isInteractiveResponseAllowed) {
     setRedirectionResult(
         new RedirectionResult(
             new RedirectionResult.RedirectCallArgs(
                 handle, initialPhoneAccount, isInteractiveResponseAllowed)));
-    callRedirectionServiceReflector.redirectCall(
-        handle, initialPhoneAccount, isInteractiveResponseAllowed);
   }
 
-  @Implementation
+  @Filter
   protected void placeCallUnmodified() {
     setRedirectionResult(
         new RedirectionResult(RedirectionResult.RedirectionResultType.PLACE_CALL_UNMODIFIED));
-    callRedirectionServiceReflector.placeCallUnmodified();
   }
 
-  @Implementation
+  @Filter
   protected void cancelCall() {
     setRedirectionResult(
         new RedirectionResult(RedirectionResult.RedirectionResultType.CANCEL_CALL));
-    callRedirectionServiceReflector.cancelCall();
   }
 
-  @ForType(CallRedirectionService.class)
-  private interface CallRedirectionServiceReflector {
-    @Direct
-    public void redirectCall(
-        Uri handle, PhoneAccountHandle initialPhoneAccount, boolean isInteractiveResponseAllowed);
+  @ForType(ICallRedirectionService.class)
+  private interface ICallRedirectionServiceReflector {
 
-    @Direct
-    public void placeCallUnmodified();
+    // For <= BAKLAVA
+    void placeCall(
+        ICallRedirectionAdapter nullProxy,
+        Uri uri,
+        PhoneAccountHandle phoneAccountHandle,
+        boolean allowInteractiveResponse)
+        throws RemoteException;
 
-    @Direct
-    public void cancelCall();
+    // For > BAKLAVA
+    void placeCall(
+        ICallRedirectionAdapter nullProxy,
+        Uri uri,
+        Uri uri2,
+        PhoneAccountHandle phoneAccountHandle,
+        boolean allowInteractiveResponse)
+        throws RemoteException;
   }
 
   /** The result of the redirection attempt. */

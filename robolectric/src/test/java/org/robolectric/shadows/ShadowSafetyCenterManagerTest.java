@@ -2,29 +2,43 @@ package org.robolectric.shadows;
 
 import static androidx.test.core.app.ApplicationProvider.getApplicationContext;
 import static com.google.common.truth.Truth.assertThat;
+import static com.google.common.util.concurrent.MoreExecutors.directExecutor;
 import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
 import android.content.Context;
 import android.os.Build.VERSION_CODES;
+import android.safetycenter.SafetyCenterData;
+import android.safetycenter.SafetyCenterIssue;
 import android.safetycenter.SafetyCenterManager;
+import android.safetycenter.SafetyCenterManager.OnSafetyCenterDataChangedListener;
+import android.safetycenter.SafetyCenterStatus;
 import android.safetycenter.SafetyEvent;
 import android.safetycenter.SafetySourceData;
 import android.safetycenter.SafetySourceErrorDetails;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.function.ThrowingRunnable;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
 import org.robolectric.shadow.api.Shadow;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(minSdk = VERSION_CODES.TIRAMISU)
 public final class ShadowSafetyCenterManagerTest {
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
 
   @Before
   public void setUp() {
@@ -499,8 +513,8 @@ public final class ShadowSafetyCenterManagerTest {
 
   @Test
   public void safetyCenterManager_activityContextEnabled_differentInstancesCheckEnabled() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
+
     try (ActivityController<Activity> controller =
         Robolectric.buildActivity(Activity.class).setup()) {
       SafetyCenterManager applicationSafetyCenterManager =
@@ -516,8 +530,154 @@ public final class ShadowSafetyCenterManagerTest {
       boolean activityEnabled = activitySafetyCenterManager.isSafetyCenterEnabled();
 
       assertThat(activityEnabled).isEqualTo(applicationEnabled);
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
     }
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void getSafetyCenterData_whenDataSetByShadow_returnsThatData() {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+    SafetyCenterData safetyCenterData = (SafetyCenterData) createSafetyCenterData();
+
+    shadowSafetyCenterManager.setSafetyCenterData(safetyCenterData);
+
+    assertThat(safetyCenterManager.getSafetyCenterData()).isEqualTo(safetyCenterData);
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void addOnSafetyCenterDataChangedListener_whenDataIsSet_listenerIsCalledImmediately()
+      throws Exception {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+
+    SafetyCenterData expectedData = (SafetyCenterData) createSafetyCenterData();
+    shadowSafetyCenterManager.setSafetyCenterData(expectedData);
+
+    OnSafetyCenterDataChangedListener mockListener = mock(OnSafetyCenterDataChangedListener.class);
+    ArgumentCaptor<SafetyCenterData> dataCaptor = ArgumentCaptor.forClass(SafetyCenterData.class);
+
+    safetyCenterManager.addOnSafetyCenterDataChangedListener(directExecutor(), mockListener);
+
+    verify(mockListener, times(1)).onSafetyCenterDataChanged(dataCaptor.capture());
+    SafetyCenterData capturedData = dataCaptor.getValue();
+    assertThat(capturedData).isEqualTo(expectedData);
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void addOnSafetyCenterDataChangedListener_whenNoData_listenerIsNotCalledImmediately()
+      throws Exception {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    OnSafetyCenterDataChangedListener mockListener = mock(OnSafetyCenterDataChangedListener.class);
+
+    safetyCenterManager.addOnSafetyCenterDataChangedListener(directExecutor(), mockListener);
+
+    verify(mockListener, times(0)).onSafetyCenterDataChanged(any());
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void addOnSafetyCenterDataChangedListener_whenDataChanges_listenerIsCalled()
+      throws Exception {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+
+    OnSafetyCenterDataChangedListener mockListener = mock(OnSafetyCenterDataChangedListener.class);
+
+    ArgumentCaptor<SafetyCenterData> dataCaptor = ArgumentCaptor.forClass(SafetyCenterData.class);
+
+    shadowSafetyCenterManager.addOnSafetyCenterDataChangedListener(directExecutor(), mockListener);
+    shadowSafetyCenterManager.setSafetyCenterData((SafetyCenterData) createSafetyCenterData());
+    verify(mockListener).onSafetyCenterDataChanged(dataCaptor.capture());
+    SafetyCenterData capturedData = dataCaptor.getValue();
+    assertThat(capturedData).isNotNull();
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void removeOnSafetyCenterDataChangedListener_listenerIsNotCalled() throws Exception {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+    OnSafetyCenterDataChangedListener mockListener = mock(OnSafetyCenterDataChangedListener.class);
+
+    shadowSafetyCenterManager.addOnSafetyCenterDataChangedListener(directExecutor(), mockListener);
+    shadowSafetyCenterManager.removeOnSafetyCenterDataChangedListener(mockListener);
+    shadowSafetyCenterManager.setSafetyCenterData((SafetyCenterData) createSafetyCenterData());
+
+    verify(mockListener, never()).onSafetyCenterDataChanged(any());
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void dismissSafetyCenterIssue_removesIssueFromActiveList() {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+    SafetyCenterIssue issue =
+        ShadowSafetyCenterManager.newSafetyCenterIssueBuilder("id1", "title", "summary").build();
+    SafetyCenterData dataWithIssue = (SafetyCenterData) createSafetyCenterDataWithIssue(issue);
+
+    shadowSafetyCenterManager.setSafetyCenterData(dataWithIssue);
+    safetyCenterManager.dismissSafetyCenterIssue("id1");
+    SafetyCenterData updatedData = safetyCenterManager.getSafetyCenterData();
+
+    assertThat(updatedData.getIssues()).isEmpty();
+    assertThat(updatedData.getDismissedIssues()).hasSize(1);
+    assertThat(updatedData.getDismissedIssues().get(0).getId()).isEqualTo("id1");
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  public void dismissSafetyCenterIssue_notifiesListeners() throws Exception {
+    SafetyCenterManager safetyCenterManager =
+        getApplicationContext().getSystemService(SafetyCenterManager.class);
+    ShadowSafetyCenterManager shadowSafetyCenterManager = Shadow.extract(safetyCenterManager);
+
+    SafetyCenterIssue issue =
+        ShadowSafetyCenterManager.newSafetyCenterIssueBuilder("id1", "title", "summary").build();
+    SafetyCenterData dataWithIssue = (SafetyCenterData) createSafetyCenterDataWithIssue(issue);
+
+    shadowSafetyCenterManager.setSafetyCenterData(dataWithIssue);
+
+    OnSafetyCenterDataChangedListener mockListener = mock(OnSafetyCenterDataChangedListener.class);
+
+    ArgumentCaptor<SafetyCenterData> dataCaptor = ArgumentCaptor.forClass(SafetyCenterData.class);
+
+    shadowSafetyCenterManager.addOnSafetyCenterDataChangedListener(directExecutor(), mockListener);
+    // Listener called once immediately with dataWithIssue
+    safetyCenterManager.dismissSafetyCenterIssue("id1");
+    // Listener called a second time with updated data
+
+    verify(mockListener, times(2)).onSafetyCenterDataChanged(dataCaptor.capture());
+
+    // The second captured value is the one after dismissal
+    SafetyCenterData capturedData = dataCaptor.getAllValues().get(1);
+    assertThat(capturedData.getIssues()).isEmpty();
+    assertThat(capturedData.getDismissedIssues()).hasSize(1);
+    assertThat(capturedData.getDismissedIssues().get(0).getId()).isEqualTo("id1");
+  }
+
+  private Object createSafetyCenterData() {
+    SafetyCenterStatus.Builder statusBuilder =
+        new SafetyCenterStatus.Builder("Test Title", "Test Summary");
+    statusBuilder.setSeverityLevel(SafetyCenterStatus.OVERALL_SEVERITY_LEVEL_RECOMMENDATION);
+    SafetyCenterStatus safetyCenterStatus = statusBuilder.build();
+    return new SafetyCenterData.Builder(safetyCenterStatus).build();
+  }
+
+  private Object createSafetyCenterDataWithIssue(Object issueObject) {
+    SafetyCenterIssue issue = (SafetyCenterIssue) issueObject;
+    SafetyCenterStatus.Builder statusBuilder =
+        new SafetyCenterStatus.Builder("Test Title", "Test Summary");
+    statusBuilder.setSeverityLevel(SafetyCenterStatus.OVERALL_SEVERITY_LEVEL_RECOMMENDATION);
+    SafetyCenterStatus safetyCenterStatus = statusBuilder.build();
+    return new SafetyCenterData.Builder(safetyCenterStatus).addIssue(issue).build();
   }
 }

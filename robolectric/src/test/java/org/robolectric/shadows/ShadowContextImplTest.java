@@ -116,6 +116,26 @@ public class ShadowContextImplTest {
   }
 
   @Test
+  public void setSystemService_getSystemServiceReturnsCustomService() {
+    String serviceKey = "custom_service";
+    assertThat(context.getSystemService(serviceKey)).isNull();
+
+    TestCustomService customService = new TestCustomService();
+    shadowContext.setSystemService(serviceKey, customService);
+    assertThat(context.getSystemService(serviceKey)).isSameInstanceAs(customService);
+  }
+
+  @Test
+  public void setSystemService_getSystemServiceReturnsOverriddenSystemService() {
+    String serviceKey = Context.WALLPAPER_SERVICE;
+    assertThat(context.getSystemService(serviceKey)).isInstanceOf(WallpaperManager.class);
+
+    TestCustomService customService = new TestCustomService();
+    shadowContext.setSystemService(serviceKey, customService);
+    assertThat(context.getSystemService(serviceKey)).isSameInstanceAs(customService);
+  }
+
+  @Test
   public void removeSystemService_getSystemServiceReturnsNull() {
     shadowContext.removeSystemService(Context.WALLPAPER_SERVICE);
     assertThat(context.getSystemService(Context.WALLPAPER_SERVICE)).isNull();
@@ -282,6 +302,13 @@ public class ShadowContextImplTest {
   }
 
   @Test
+  public void startServiceAsUser_shouldThrowOnImplicitIntent() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> context.startServiceAsUser(new Intent("dummy_action"), Process.myUserHandle()));
+  }
+
+  @Test
   public void stopService_shouldThrowOnImplicitIntent() {
     assertThrows(
         IllegalArgumentException.class, () -> context.stopService(new Intent("dummy_action")));
@@ -297,6 +324,21 @@ public class ShadowContextImplTest {
     assertThat(shadowOf(context).getBroadcastIntents().get(0).getAction()).isEqualTo(action);
     assertThat(shadowOf(context).getBroadcastIntentsForUser(userHandle).get(0).getAction())
         .isEqualTo(action);
+  }
+
+  @Test
+  @Config(minSdk = TIRAMISU)
+  public void sendBroadcastAsUserWithBundle_sendBroadcast() {
+    UserHandle userHandle = Process.myUserHandle();
+    String action = "foo-action";
+    Bundle options = new Bundle();
+    Intent intent = new Intent(action);
+    context.sendBroadcastAsUser(intent, userHandle, null, options);
+
+    assertThat(shadowOf(context).getBroadcastIntents().get(0).getAction()).isEqualTo(action);
+    assertThat(shadowOf(context).getBroadcastIntentsForUser(userHandle).get(0).getAction())
+        .isEqualTo(action);
+    assertThat(shadowOf(context).getBroadcastOptions(intent)).isEqualTo(options);
   }
 
   @Test
@@ -379,4 +421,6 @@ public class ShadowContextImplTest {
       isConnected = false;
     }
   }
+
+  private static class TestCustomService {}
 }

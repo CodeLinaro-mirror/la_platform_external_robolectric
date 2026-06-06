@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.N_MR1;
@@ -842,6 +843,19 @@ public class ShadowUserManager {
   }
 
   /**
+   * Sets that the current user is an admin user; controls the return value of {@link
+   * UserManager#isAdminUser()}.
+   */
+  public void setIsAdminUser(boolean isAdminUser) {
+    UserInfo userInfo = getUserInfo(UserHandle.myUserId());
+    if (isAdminUser) {
+      userInfo.flags |= UserInfo.FLAG_ADMIN;
+    } else {
+      userInfo.flags &= ~UserInfo.FLAG_ADMIN;
+    }
+  }
+
+  /**
    * Sets that the current user is the guest user; controls the return value of {@link
    * UserManager#isGuestUser()}.
    *
@@ -1278,6 +1292,9 @@ public class ShadowUserManager {
 
     @Accessor("mUserId")
     void setUserId(int userId);
+
+    @Accessor("mUserId")
+    int getUserId();
   }
 
   @Implementation(minSdk = TIRAMISU)
@@ -1313,5 +1330,15 @@ public class ShadowUserManager {
       sources.add(new EnforcingUser(userHandle.getIdentifier(), RESTRICTION_SOURCE_SYSTEM));
     }
     return sources;
+  }
+
+  // TODO: should be minSdk PostBaklava
+  @Implementation(minSdk = BAKLAVA)
+  protected boolean isMainUser() {
+    // in PostBaklava, the framework implementation changed to call into a system service.
+    // This shadow just inlines the previous implementation to keep this method functional
+    final UserInfo user =
+        getUserInfo(reflector(UserManagerReflector.class, realObject).getUserId());
+    return user != null && user.isMain();
   }
 }

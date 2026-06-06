@@ -1,11 +1,14 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
 import android.content.Context;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice.CameraDeviceSetup;
 import android.hardware.camera2.CameraDevice.StateCallback;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
@@ -20,18 +23,15 @@ import android.view.Surface;
 import com.google.common.util.concurrent.MoreExecutors;
 import java.util.List;
 import java.util.concurrent.Executor;
-import org.robolectric.annotation.ClassName;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.reflector.Accessor;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
-import org.robolectric.util.reflector.WithType;
-import org.robolectric.versioning.AndroidVersions.Baklava;
-import org.robolectric.versioning.AndroidVersions.V;
 
 /** Shadow class for {@link CameraDeviceImpl} */
 @Implements(value = CameraDeviceImpl.class, isInAndroidSdk = false)
@@ -39,7 +39,7 @@ public class ShadowCameraDeviceImpl {
   @RealObject private CameraDeviceImpl realObject;
   private boolean closed = false;
 
-  @Implementation(minSdk = V.SDK_INT, maxSdk = V.SDK_INT)
+  @Filter(minSdk = VANILLA_ICE_CREAM, maxSdk = VANILLA_ICE_CREAM, order = Filter.Order.AFTER)
   protected void __constructor__(
       String cameraId,
       StateCallback callback,
@@ -48,25 +48,7 @@ public class ShadowCameraDeviceImpl {
       CameraManager cameraManager,
       int appTargetSdkVersion,
       Context ctx,
-      @ClassName("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-          Object cameraDeviceSetup) {
-    try {
-      reflector(CameraDeviceImplReflector.class, realObject)
-          .__constructor__(
-              cameraId,
-              callback,
-              executor,
-              characteristics,
-              cameraManager,
-              appTargetSdkVersion,
-              ctx,
-              // TODO(juliansull) Remove once Robolectric compiles against Android V
-              Class.forName("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-                  .cast(cameraDeviceSetup));
-    } catch (ClassNotFoundException e) {
-      throw new RuntimeException(e);
-    }
-
+      CameraDeviceSetup cameraDeviceSetup) {
     // When singleThreadedDeviceExecutor flag is set, this gets put on a background thread.
     // This isn't necessary for Robolectric as there is no real camera, so we default back to the
     // given executor.
@@ -74,7 +56,7 @@ public class ShadowCameraDeviceImpl {
         .setDeviceExecutor(MoreExecutors.directExecutor());
   }
 
-  @Implementation(minSdk = Baklava.SDK_INT)
+  @Filter(minSdk = BAKLAVA, order = Filter.Order.AFTER)
   protected void __constructor__(
       String cameraId,
       StateCallback callback,
@@ -83,27 +65,8 @@ public class ShadowCameraDeviceImpl {
       CameraManager cameraManager,
       int appTargetSdkVersion,
       Context ctx,
-      @ClassName("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-          Object cameraDeviceSetup,
+      CameraDeviceSetup cameraDeviceSetup,
       boolean unused) {
-    try {
-      reflector(CameraDeviceImplReflector.class, realObject)
-          .__constructor__(
-              cameraId,
-              callback,
-              executor,
-              characteristics,
-              cameraManager,
-              appTargetSdkVersion,
-              ctx,
-              // TODO(juliansull) Remove once Robolectric compiles against Android V
-              Class.forName("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-                  .cast(cameraDeviceSetup),
-              unused);
-    } catch (ClassNotFoundException e) {
-      throw new RuntimeException(e);
-    }
-
     // When singleThreadedDeviceExecutor flag is set, this gets put on a background thread.
     // This isn't necessary for Robolectric as there is no real camera, so we default back to the
     // given executor.
@@ -170,8 +133,12 @@ public class ShadowCameraDeviceImpl {
         deviceHandler.post(callOnClosed);
       }
     }
-
+    markClosed();
     closed = true;
+  }
+
+  void markClosed() {
+    reflector(CameraDeviceImplReflector.class, realObject).getClosing().set(true);
   }
 
   @Implementation
@@ -191,30 +158,9 @@ public class ShadowCameraDeviceImpl {
 
   @ForType(CameraDeviceImpl.class)
   interface CameraDeviceImplReflector {
-    @Direct
-    void __constructor__(
-        String cameraId,
-        StateCallback callback,
-        Executor executor,
-        CameraCharacteristics characteristics,
-        CameraManager cameraManager,
-        int appTargetSdkVersion,
-        Context ctx,
-        @WithType("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-            Object cameraDeviceSetup);
 
-    @Direct
-    void __constructor__(
-        String cameraId,
-        StateCallback callback,
-        Executor executor,
-        CameraCharacteristics characteristics,
-        CameraManager cameraManager,
-        int appTargetSdkVersion,
-        Context ctx,
-        @WithType("android.hardware.camera2.CameraDevice$CameraDeviceSetup")
-            Object cameraDeviceSetup,
-        boolean unused);
+    @Accessor("mClosing")
+    AtomicBoolean getClosing();
 
     @Accessor("mDeviceExecutor")
     void setDeviceExecutor(Executor executor);

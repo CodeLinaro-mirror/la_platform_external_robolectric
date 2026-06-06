@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,8 +49,8 @@ import org.objectweb.asm.util.TraceSignatureVisitor;
 import org.robolectric.annotation.ClassName;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.InDevelopment;
-import org.robolectric.versioning.AndroidVersionInitTools;
-import org.robolectric.versioning.AndroidVersions;
+import org.robolectric.versioning.VersionCalculator;
+import org.robolectric.versioning.VersionCalculator.SdkInfo;
 
 /** Encapsulates a collection of Android framework jars. */
 public class SdkStore {
@@ -63,16 +64,19 @@ public class SdkStore {
   private final boolean loadFromClasspath;
 
   private final String overrideSdkLocation;
-  private final int overrideSdkInt;
+  private final SdkInfo overrideSdkInfo;
   private final String sdksFile;
 
   /** */
   public SdkStore(
-      String sdksFile, boolean loadFromClasspath, String overrideSdkLocation, int overrideSdkInt) {
+      String sdksFile,
+      boolean loadFromClasspath,
+      String overrideSdkLocation,
+      SdkInfo overrideSdkInfo) {
     this.sdksFile = sdksFile;
     this.loadFromClasspath = loadFromClasspath;
     this.overrideSdkLocation = overrideSdkLocation;
-    this.overrideSdkInt = overrideSdkInt;
+    this.overrideSdkInfo = overrideSdkInfo;
   }
 
   /**
@@ -83,7 +87,7 @@ public class SdkStore {
     loadSdksOnce();
     List<Sdk> matchingSdks = new ArrayList<>();
     for (Sdk sdk : sdks) {
-      int sdkInt = sdk.sdkRelease.getSdkInt();
+      int sdkInt = sdk.sdkInfo.apiLevel;
       if (sdkInt >= classMinSdk && (sdkInt <= classMaxSdk || classMaxSdk == -1)) {
         matchingSdks.add(sdk);
       }
@@ -112,7 +116,7 @@ public class SdkStore {
 
     List<Sdk> matchingSdks = new ArrayList<>();
     for (Sdk sdk : sdks) {
-      int sdkInt = sdk.sdkRelease.getSdkInt();
+      int sdkInt = sdk.sdkInfo.apiLevel;
       if (sdkInt >= minSdk && sdkInt <= maxSdk) {
         matchingSdks.add(sdk);
       }
@@ -123,9 +127,22 @@ public class SdkStore {
   private synchronized void loadSdksOnce() {
     if (!loaded) {
       sdks.addAll(
-          loadFromSources(loadFromClasspath, sdksFile, overrideSdkLocation, overrideSdkInt));
+          validateSdks(
+              loadFromSources(loadFromClasspath, sdksFile, overrideSdkLocation, overrideSdkInfo)));
       loaded = true;
     }
+  }
+
+  private static List<Sdk> validateSdks(List<Sdk> sdks) {
+    Set<Integer> sdkInts = new HashSet<>();
+    for (Sdk sdk : sdks) {
+      if (sdkInts.contains(sdk.sdkInfo.apiLevel)) {
+        throw new RuntimeException(
+            "Duplicate API level found in list of SDKs: " + sdk.sdkInfo.apiLevel);
+      }
+      sdkInts.add(sdk.sdkInfo.apiLevel);
+    }
+    return sdks;
   }
 
   /**
@@ -140,7 +157,7 @@ public class SdkStore {
     for (Sdk sdk : sdks.stream().sorted().collect(Collectors.toList())) {
       builder
           .append("    ")
-          .append(sdk.sdkRelease.getSdkInt())
+          .append(sdk.sdkInfo.apiLevel)
           .append(" : ")
           .append(sdk.path)
           .append("\n");
@@ -192,17 +209,17 @@ public class SdkStore {
    * @return a list of sdks to check with annotation processing validators.
    */
   private static ImmutableList<Sdk> loadFromSources(
-      boolean localSdk, String sdkFileName, String overrideSdkLocation, int overrideSdkInt) {
+      boolean localSdk, String sdkFileName, String overrideSdkLocation, SdkInfo overrideSdkInfo) {
     if (localSdk) {
       if (overrideSdkLocation != null) {
-        Sdk sdk = new Sdk(overrideSdkLocation, overrideSdkInt);
+        Sdk sdk = new Sdk(overrideSdkLocation, overrideSdkInfo);
         return ImmutableList.of(sdk);
       } else {
         String target = compilationSdkTarget();
         if (target != null) {
           Sdk sdk = new Sdk(target);
           // We don't want to test released versions in Android source tree.
-          return sdk.sdkRelease.isReleased() ? ImmutableList.of() : ImmutableList.of(sdk);
+          return sdk.sdkInfo.isReleased ? ImmutableList.of() : ImmutableList.of(sdk);
         }
       }
     }
@@ -244,8 +261,7 @@ public class SdkStore {
 
     private final String path;
     private final JarFile jarFile;
-    final AndroidVersions.AndroidRelease sdkRelease;
-    final int sdkInt;
+    final VersionCalculator.SdkInfo sdkInfo;
     private final Map<String, ClassInfo> classInfos = new HashMap<>();
     private static File tempDir;
 
@@ -253,19 +269,18 @@ public class SdkStore {
       this(path, null);
     }
 
-    Sdk(String path, Integer sdkInt) {
+    Sdk(String path, SdkInfo overrideSdkInfo) {
       this.path = path;
       if (path.startsWith("classpath:") || path.endsWith(".jar")) {
         this.jarFile = ensureJar();
       } else {
         this.jarFile = null;
       }
-      if (sdkInt == null) {
-        this.sdkRelease = readSdkVersion();
+      if (overrideSdkInfo != null) {
+        this.sdkInfo = overrideSdkInfo;
       } else {
-        this.sdkRelease = AndroidVersions.getReleaseForSdkInt(sdkInt);
+        this.sdkInfo = new VersionCalculator().calculateSdkInfo(Objects.requireNonNull(jarFile));
       }
-      this.sdkInt = sdkRelease.getSdkInt();
     }
 
     /**
@@ -278,10 +293,7 @@ public class SdkStore {
      * @return a string describing any problems with this method, or null if it checks out.
      */
     public String verifyMethod(
-        String sdkClassName,
-        ExecutableElement methodElement,
-        boolean looseSignatures,
-        boolean allowInDev) {
+        String sdkClassName, ExecutableElement methodElement, boolean allowInDev) {
       ClassInfo classInfo = getClassInfo(sdkClassName);
 
       // Probably should not be reachable
@@ -290,7 +302,7 @@ public class SdkStore {
         return null;
       }
 
-      MethodExtraInfo sdkMethod = classInfo.findMethod(methodElement, looseSignatures);
+      MethodExtraInfo sdkMethod = classInfo.findMethod(methodElement);
       if (sdkMethod == null && !suppressWarnings(methodElement, null, allowInDev)) {
         return "No method " + methodElement + " in " + sdkClassName;
       }
@@ -307,18 +319,13 @@ public class SdkStore {
                 + " unlike the SDK method";
           }
           if (!implMethod.returnType.equals(sdkMethod.returnType)) {
-            if ((looseSignatures && typeIsOkForLooseSignatures(implMethod, sdkMethod))
-                || (looseSignatures && implMethod.returnType.equals("java.lang.Object[]"))) {
-              return null;
-            } else {
-              return "@Implementation for "
-                  + methodElement.getSimpleName()
-                  + " has a return type of "
-                  + implMethod.returnType
-                  + ", not "
-                  + sdkMethod.returnType
-                  + " as in the SDK method";
-            }
+            return "@Implementation for "
+                + methodElement.getSimpleName()
+                + " has a return type of "
+                + implMethod.returnType
+                + ", not "
+                + sdkMethod.returnType
+                + " as in the SDK method";
           }
         }
       }
@@ -348,24 +355,9 @@ public class SdkStore {
       InDevelopment[] inDev = annotatedElement.getAnnotationsByType(InDevelopment.class);
       // Marked in development, sdk is not released, or is the last release (which may still be
       // marked unreleased in g/main aosp/main.
-      return allowInDev
-          && inDev.length > 0
-          && (!sdkRelease.isReleased()
-              || sdkRelease
-                  == AndroidVersions.getReleases().stream()
-                      .max(AndroidVersions.AndroidRelease::compareTo)
-                      .get());
+      return allowInDev && inDev.length > 0 && !sdkInfo.isReleased;
     }
 
-    private static boolean typeIsOkForLooseSignatures(
-        MethodExtraInfo implMethod, MethodExtraInfo sdkMethod) {
-      return
-      // loose signatures allow a return type of Object...
-      implMethod.returnType.equals("java.lang.Object")
-          // or Object[] for arrays...
-          || (implMethod.returnType.equals("java.lang.Object[]")
-              && sdkMethod.returnType.endsWith("[]"));
-    }
 
     /**
      * Load and analyze bytecode for the specified class, with caching.
@@ -389,19 +381,6 @@ public class SdkStore {
       return classInfo == NULL_CLASS_INFO ? null : classInfo;
     }
 
-    /**
-     * Determine the API level for this SDK jar by inspecting its {@code build.prop} file.
-     *
-     * @return the API level
-     */
-    private AndroidVersions.AndroidRelease readSdkVersion() {
-      try {
-        return AndroidVersionInitTools.computeReleaseVersion(jarFile);
-      } catch (IOException e) {
-        throw new RuntimeException("failed to read build.prop from " + path);
-      }
-    }
-
     private JarFile ensureJar() {
       try {
         if (path.startsWith("classpath:")) {
@@ -411,8 +390,7 @@ public class SdkStore {
         }
 
       } catch (IOException e) {
-        throw new RuntimeException(
-            "failed to open SDK " + sdkRelease.getSdkInt() + " at " + path, e);
+        throw new RuntimeException("failed to open SDK at " + path, e);
       }
     }
 
@@ -489,13 +467,12 @@ public class SdkStore {
 
     @Override
     public int compareTo(Sdk sdk) {
-      return sdk.sdkRelease.getSdkInt() - sdkRelease.getSdkInt();
+      return sdk.sdkInfo.apiLevel - sdkInfo.apiLevel;
     }
   }
 
   static class ClassInfo {
     private final Map<MethodInfo, MethodExtraInfo> methods = new HashMap<>();
-    private final Map<MethodInfo, MethodExtraInfo> erasedParamTypesMethods = new HashMap<>();
     private final String signature;
 
     private ClassInfo() {
@@ -514,7 +491,6 @@ public class SdkStore {
         MethodInfo methodInfo = new MethodInfo(method);
         MethodExtraInfo methodExtraInfo = new MethodExtraInfo(method);
         methods.put(methodInfo, methodExtraInfo);
-        erasedParamTypesMethods.put(methodInfo.erase(), methodExtraInfo);
       }
     }
 
@@ -543,13 +519,10 @@ public class SdkStore {
       return "";
     }
 
-    MethodExtraInfo findMethod(ExecutableElement methodElement, boolean looseSignatures) {
+    MethodExtraInfo findMethod(ExecutableElement methodElement) {
       MethodInfo methodInfo = new MethodInfo(methodElement);
 
       MethodExtraInfo methodExtraInfo = methods.get(methodInfo);
-      if (looseSignatures && methodExtraInfo == null) {
-        methodExtraInfo = erasedParamTypesMethods.get(methodInfo);
-      }
       return methodExtraInfo;
     }
 
@@ -570,13 +543,6 @@ public class SdkStore {
       }
     }
 
-    /** Create a MethodInfo with all Object params (for looseSignatures=true). */
-    public MethodInfo(String name, int size) {
-      this.name = name;
-      for (int i = 0; i < size; i++) {
-        paramTypes.add("java.lang.Object");
-      }
-    }
 
     /** Create a MethodInfo from AST (an @Implementation method in a shadow class). */
     public MethodInfo(ExecutableElement methodElement) {
@@ -630,9 +596,6 @@ public class SdkStore {
       }
     }
 
-    public MethodInfo erase() {
-      return new MethodInfo(name, paramTypes.size());
-    }
 
     @Override
     public boolean equals(Object o) {
@@ -653,7 +616,7 @@ public class SdkStore {
 
     @Override
     public String toString() {
-      return "MethodInfo{" + "name='" + name + '\'' + ", paramTypes=" + paramTypes + '}';
+      return "MethodInfo{name='" + name + "', paramTypes=" + paramTypes + '}';
     }
   }
 

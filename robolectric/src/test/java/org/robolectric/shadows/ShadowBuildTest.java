@@ -1,6 +1,5 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.L;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.O;
 import static android.os.Build.VERSION_CODES.R;
@@ -115,6 +114,25 @@ public class ShadowBuildTest {
     assertThat(Build.TYPE).isEqualTo("robo_type");
   }
 
+  @Config(minSdk = O)
+  @Test
+  public void setBuildTypes() {
+    ShadowBuild.setType("user");
+    assertThat(Build.IS_USER).isEqualTo(true);
+    assertThat(Build.IS_USERDEBUG).isEqualTo(false);
+    assertThat(Build.IS_ENG).isEqualTo(false);
+
+    ShadowBuild.setType("userdebug");
+    assertThat(Build.IS_USER).isEqualTo(false);
+    assertThat(Build.IS_USERDEBUG).isEqualTo(true);
+    assertThat(Build.IS_ENG).isEqualTo(false);
+
+    ShadowBuild.setType("eng");
+    assertThat(Build.IS_USER).isEqualTo(false);
+    assertThat(Build.IS_USERDEBUG).isEqualTo(false);
+    assertThat(Build.IS_ENG).isEqualTo(true);
+  }
+
   @Test
   public void resetPerTest() {
     checkValues();
@@ -134,7 +152,7 @@ public class ShadowBuildTest {
   }
 
   @Test
-  @Config(minSdk = L)
+  @Config(minSdk = Config.OLDEST_SDK)
   public void supported32BitAbis() {
     assertThat(Build.SUPPORTED_32_BIT_ABIS).isEqualTo(new String[] {"armeabi-v7a", "armeabi"});
     ShadowBuild.setSupported32BitAbis(new String[] {"x86"});
@@ -142,7 +160,7 @@ public class ShadowBuildTest {
   }
 
   @Test
-  @Config(minSdk = L)
+  @Config(minSdk = Config.OLDEST_SDK)
   public void supported64BitAbis() {
     assertThat(Build.SUPPORTED_64_BIT_ABIS).isEqualTo(new String[] {"armeabi-v7a", "armeabi"});
     ShadowBuild.setSupported64BitAbis(new String[] {"x86_64"});
@@ -150,7 +168,7 @@ public class ShadowBuildTest {
   }
 
   @Test
-  @Config(minSdk = L)
+  @Config(minSdk = Config.OLDEST_SDK)
   public void supportedAbis() {
     assertThat(Build.SUPPORTED_ABIS).isEqualTo(new String[] {"armeabi-v7a"});
     ShadowBuild.setSupportedAbis(new String[] {"x86"});

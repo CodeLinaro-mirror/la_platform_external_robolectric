@@ -5,7 +5,7 @@ import static android.os.Build.VERSION_CODES.O_MR1;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.S;
-import static org.robolectric.util.reflector.Reflector.reflector;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 
 import android.graphics.Canvas;
 import android.graphics.Rect;
@@ -17,19 +17,20 @@ import android.view.Surface;
 import android.view.Surface.OutOfResourcesException;
 import android.view.animation.AnimationUtils;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.robolectric.annotation.Filter;
+import org.robolectric.annotation.Filter.Order;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
-import org.robolectric.annotation.RealObject;
 import org.robolectric.nativeruntime.DefaultNativeRuntimeLoader;
 import org.robolectric.nativeruntime.HardwareRendererNatives;
 import org.robolectric.nativeruntime.RecordingCanvasNatives;
 import org.robolectric.nativeruntime.RenderNodeNatives;
 import org.robolectric.nativeruntime.SurfaceNatives;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowNativeSurface.Picker;
 import org.robolectric.util.reflector.Accessor;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
-import org.robolectric.versioning.AndroidVersions.U;
 
 /** Shadow for {@link Surface} that is backed by native code */
 @Implements(
@@ -40,11 +41,9 @@ import org.robolectric.versioning.AndroidVersions.U;
     callNativeMethodsByDefault = true)
 public class ShadowNativeSurface {
 
-  @RealObject private Surface realSurface;
-
   // This field is populated when a Surface is created by an ImageReader. It is used to support
-  // the ImageReader.OnImageAvailableListener callback.
-  private ImageReader containerImageReader;
+  // the ImageReader.OnImageAvailableListener callback and drawing.
+  private final AtomicReference<ImageReader> containerImageReader = new AtomicReference<>(null);
 
   @Implementation
   protected static long nativeCreateFromSurfaceTexture(SurfaceTexture surfaceTexture)
@@ -53,17 +52,16 @@ public class ShadowNativeSurface {
     return 0;
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static long nativeCreateFromSurfaceControl(long surfaceControlNativeObject) {
     DefaultNativeRuntimeLoader.injectAndLoad();
     return SurfaceNatives.nativeCreateFromSurfaceControl(surfaceControlNativeObject);
   }
 
-  @Implementation(minSdk = Q, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = Q)
   protected static long nativeGetFromSurfaceControl(
       long surfaceObject, long surfaceControlNativeObject) {
-    DefaultNativeRuntimeLoader.injectAndLoad();
-    return SurfaceNatives.nativeGetFromSurfaceControl(surfaceObject, surfaceControlNativeObject);
+    return 0;
   }
 
   @Implementation(minSdk = P, maxSdk = P)
@@ -71,112 +69,130 @@ public class ShadowNativeSurface {
     return nativeGetFromSurfaceControl(0, surfaceControlNativeObject);
   }
 
-  @Implementation(minSdk = S, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = S, maxSdk = UPSIDE_DOWN_CAKE)
   protected static long nativeGetFromBlastBufferQueue(
       long surfaceObject, long blastBufferQueueNativeObject) {
     return SurfaceNatives.nativeGetFromBlastBufferQueue(
         surfaceObject, blastBufferQueueNativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static long nativeLockCanvas(long nativeObject, Canvas canvas, Rect dirty)
       throws OutOfResourcesException {
     return SurfaceNatives.nativeLockCanvas(nativeObject, canvas, dirty);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static void nativeUnlockCanvasAndPost(long nativeObject, Canvas canvas) {
     SurfaceNatives.nativeUnlockCanvasAndPost(nativeObject, canvas);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static void nativeRelease(long nativeObject) {
     SurfaceNatives.nativeRelease(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static boolean nativeIsValid(long nativeObject) {
     return SurfaceNatives.nativeIsValid(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static boolean nativeIsConsumerRunningBehind(long nativeObject) {
     return SurfaceNatives.nativeIsConsumerRunningBehind(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation
   protected static long nativeReadFromParcel(long nativeObject, Parcel source) {
-    return SurfaceNatives.nativeReadFromParcel(nativeObject, source);
+    return 0;
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
-  protected static void nativeWriteToParcel(long nativeObject, Parcel dest) {
-    SurfaceNatives.nativeWriteToParcel(nativeObject, dest);
-  }
+  @Implementation
+  protected static void nativeWriteToParcel(long nativeObject, Parcel dest) {}
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static void nativeAllocateBuffers(long nativeObject) {
     SurfaceNatives.nativeAllocateBuffers(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeGetWidth(long nativeObject) {
     return SurfaceNatives.nativeGetWidth(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeGetHeight(long nativeObject) {
     return SurfaceNatives.nativeGetHeight(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static long nativeGetNextFrameNumber(long nativeObject) {
     return SurfaceNatives.nativeGetNextFrameNumber(nativeObject);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeSetScalingMode(long nativeObject, int scalingMode) {
     return SurfaceNatives.nativeSetScalingMode(nativeObject, scalingMode);
   }
 
-  @Implementation(maxSdk = U.SDK_INT)
+  @Implementation(maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeForceScopedDisconnect(long nativeObject) {
     return SurfaceNatives.nativeForceScopedDisconnect(nativeObject);
   }
 
-  @Implementation(minSdk = S, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = S, maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeAttachAndQueueBufferWithColorSpace(
       long nativeObject, HardwareBuffer buffer, int colorSpaceId) {
     return SurfaceNatives.nativeAttachAndQueueBufferWithColorSpace(
         nativeObject, buffer, colorSpaceId);
   }
 
-  @Implementation(minSdk = O_MR1, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = O_MR1, maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeSetSharedBufferModeEnabled(long nativeObject, boolean enabled) {
     return SurfaceNatives.nativeSetSharedBufferModeEnabled(nativeObject, enabled);
   }
 
-  @Implementation(minSdk = O_MR1, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = O_MR1, maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeSetAutoRefreshEnabled(long nativeObject, boolean enabled) {
     return SurfaceNatives.nativeSetAutoRefreshEnabled(nativeObject, enabled);
   }
 
-  @Implementation(minSdk = S, maxSdk = U.SDK_INT)
+  @Implementation(minSdk = S, maxSdk = UPSIDE_DOWN_CAKE)
   protected static int nativeSetFrameRate(
       long nativeObject, float frameRate, int compatibility, int changeFrameRateStrategy) {
     return SurfaceNatives.nativeSetFrameRate(
         nativeObject, frameRate, compatibility, changeFrameRateStrategy);
   }
 
-  void setContainerImageReader(ImageReader realImageReader) {
-    this.containerImageReader = realImageReader;
+  @Filter(order = Order.AFTER)
+  protected void transferFrom(Surface other) {
+    ShadowNativeSurface shadowNativeSurface = Shadow.extract(other);
+    this.containerImageReader.set(shadowNativeSurface.containerImageReader.get());
   }
 
-  @Implementation
+  ImageReader getContainerImageReader() {
+    return containerImageReader.get();
+  }
+
+  void setContainerImageReader(ImageReader realImageReader) {
+    this.containerImageReader.set(realImageReader);
+  }
+
+  @Filter(order = Order.AFTER)
   protected void unlockCanvasAndPost(Canvas canvas) {
-    reflector(SurfaceReflector.class, realSurface).unlockCanvasAndPost(canvas);
-    if (this.containerImageReader != null) {
-      ShadowNativeImageReader.triggerOnImageAvailableCallbacks(this.containerImageReader);
+    ImageReader imageReader = containerImageReader.get();
+    if (imageReader != null) {
+      ShadowNativeImageReader.triggerOnImageAvailableCallbacks(imageReader);
+    }
+  }
+
+  @Filter(order = Order.AFTER)
+  protected void release() {
+    // imageReader.close will also call Surface.release. So need to guard here against infinite
+    // recursion
+    ImageReader imageReader = containerImageReader.getAndSet(null);
+    if (imageReader != null) {
+      imageReader.close();
     }
   }
 
@@ -239,8 +255,6 @@ public class ShadowNativeSurface {
 
   @ForType(Surface.class)
   interface SurfaceReflector {
-    @Direct
-    void unlockCanvasAndPost(Canvas canvas);
 
     @Accessor("mNativeObject")
     long getNativeObject();

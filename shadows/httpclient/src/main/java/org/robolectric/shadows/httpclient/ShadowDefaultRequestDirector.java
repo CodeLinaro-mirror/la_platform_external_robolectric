@@ -1,6 +1,5 @@
 package org.robolectric.shadows.httpclient;
 
-import com.google.errorprone.annotations.InlineMe;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,7 +30,7 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.annotation.Resetter;
-import org.robolectric.util.Util;
+import org.robolectric.util.ReflectionHelpers;
 
 @SuppressWarnings({"UnusedDeclaration"})
 @Implements(DefaultRequestDirector.class)
@@ -134,22 +133,6 @@ public class ShadowDefaultRequestDirector {
         params);
   }
 
-  /**
-   * Get the sent {@link HttpRequest} for the given index.
-   *
-   * @param index The index
-   * @deprecated Use {@link FakeHttp#getSentHttpRequestInfo(int)} instead. This method will be
-   *     removed in Robolectric 4.13.
-   * @return HttpRequest
-   */
-  @Deprecated
-  @InlineMe(
-      replacement = "FakeHttp.getFakeHttpLayer().getSentHttpRequestInfo(index).getHttpRequest()",
-      imports = "org.robolectric.shadows.httpclient.FakeHttp")
-  public static HttpRequest getSentHttpRequest(int index) {
-    return FakeHttp.getFakeHttpLayer().getSentHttpRequestInfo(index).getHttpRequest();
-  }
-
   public static HttpRequest getLatestSentHttpRequest() {
     return getLatestSentHttpRequestInfo().getHttpRequest();
   }
@@ -157,22 +140,6 @@ public class ShadowDefaultRequestDirector {
   public static HttpRequestInfo getLatestSentHttpRequestInfo() {
     int requestCount = FakeHttp.getFakeHttpLayer().getSentHttpRequestInfos().size();
     return FakeHttp.getFakeHttpLayer().getSentHttpRequestInfo(requestCount - 1);
-  }
-
-  /**
-   * Get the sent {@link HttpRequestInfo} for the given index.
-   *
-   * @param index The index
-   * @deprecated Use {@link FakeHttp#getSentHttpRequest(int)} instead. This method will be removed
-   *     in Robolectric 4.13.
-   * @return HttpRequestInfo
-   */
-  @Deprecated
-  @InlineMe(
-      replacement = "FakeHttp.getFakeHttpLayer().getSentHttpRequestInfo(index)",
-      imports = "org.robolectric.shadows.httpclient.FakeHttp")
-  public static HttpRequestInfo getSentHttpRequestInfo(int index) {
-    return FakeHttp.getFakeHttpLayer().getSentHttpRequestInfo(index);
   }
 
   @Implementation
@@ -267,15 +234,10 @@ public class ShadowDefaultRequestDirector {
     }
     if (entity instanceof BasicHttpEntity) {
       BasicHttpEntity basicEntity = (BasicHttpEntity) entity;
-      try {
-        Field contentField = BasicHttpEntity.class.getDeclaredField("content");
-        contentField.setAccessible(true);
-        InputStream content = (InputStream) contentField.get(basicEntity);
-
-        byte[] buffer = Util.readBytes(content);
-
+      try (InputStream content = ReflectionHelpers.getField(basicEntity, "content")) {
+        byte[] buffer = content.readAllBytes();
         FakeHttp.getFakeHttpLayer().addHttpResponseContent(buffer);
-        contentField.set(basicEntity, new ByteArrayInputStream(buffer));
+        ReflectionHelpers.setField(basicEntity, "content", new ByteArrayInputStream(buffer));
       } catch (Exception e) {
         // fail to record
       }

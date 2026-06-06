@@ -1,6 +1,8 @@
 package org.robolectric.shadows;
 
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.stream.Collectors.toCollection;
 import static java.util.stream.Collectors.toList;
 
@@ -10,6 +12,7 @@ import android.companion.AssociationInfo;
 import android.companion.AssociationRequest;
 import android.companion.CompanionDeviceManager;
 import android.companion.DeviceNotAssociatedException;
+import android.companion.ObservingDevicePresenceRequest;
 import android.content.ComponentName;
 import android.net.MacAddress;
 import android.os.Build.VERSION_CODES;
@@ -17,12 +20,20 @@ import android.os.Handler;
 import com.google.auto.value.AutoValue;
 import com.google.common.base.Ascii;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.primitives.Ints;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Implementation;
@@ -30,21 +41,33 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
-import org.robolectric.versioning.AndroidVersions.Baklava;
 
 /** Shadow for CompanionDeviceManager. */
 @Implements(value = CompanionDeviceManager.class, minSdk = VERSION_CODES.O)
 public class ShadowCompanionDeviceManager {
 
   private final Set<RoboAssociationInfo> associations = new HashSet<>();
+  private final Set<Object> observingAssociationsIds = new HashSet<>();
   private final Set<ComponentName> hasNotificationAccess = new HashSet<>();
   private final Set<Integer> specifiedRemovableIds = new HashSet<>();
+  private final Map<Integer, InputStream> attachedInputStreams = new ConcurrentHashMap<>();
+  private final Map<Integer, OutputStream> attachedOutputStreams = new ConcurrentHashMap<>();
+  private final List<MessageListenerRecord> messageListenerRecords = new ArrayList<>();
+
+  /**
+   * The association info assigned to the current device. This should be accessed indirectly via
+   * {@link #getCurrentAssociation()}, which provides a fallback lazily.
+   */
+  @Nullable private AssociationInfo selfAssociationInfo;
+
+  private final Map<Integer, Integer> systemDataSyncFlags = new ConcurrentHashMap<>();
   private int lastRemoveBondAssociationId = -1;
   private ComponentName lastRequestedNotificationAccess;
   private AssociationRequest lastAssociationRequest;
   private MacAddress lastSystemApiAssociationMacAddress;
   private CompanionDeviceManager.Callback lastAssociationCallback;
   private String lastObservingDevicePresenceDeviceAddress;
+  private int lastObservingDevicePresenceRequestAssociationId = -1;
 
   private static final int DEFAULT_SYSTEMDATASYNCFLAGS = -1;
 
@@ -55,8 +78,8 @@ public class ShadowCompanionDeviceManager {
         associations.stream().map(RoboAssociationInfo::deviceMacAddress).collect(toList()));
   }
 
-  public void addAssociation(String newAssociation) {
-    associations.add(RoboAssociationInfo.builder().setDeviceMacAddress(newAssociation).build());
+  public void addAssociation(String deviceMacAddress) {
+    associations.add(RoboAssociationInfo.builder().setDeviceMacAddress(deviceMacAddress).build());
   }
 
   public void addAssociation(AssociationInfo info) {
@@ -112,6 +135,19 @@ public class ShadowCompanionDeviceManager {
     lastAssociationCallback = callback;
   }
 
+  @Implementation(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  protected void attachSystemDataTransport(
+      int associationId, InputStream inputStream, OutputStream outputStream) {
+    attachedInputStreams.put(associationId, inputStream);
+    attachedOutputStreams.put(associationId, outputStream);
+  }
+
+  @Implementation(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  protected void detachSystemDataTransport(int associationId) {
+    attachedInputStreams.remove(associationId);
+    attachedOutputStreams.remove(associationId);
+  }
+
   @Implementation(minSdk = VERSION_CODES.TIRAMISU)
   protected void associate(
       AssociationRequest request, Executor executor, CompanionDeviceManager.Callback callback) {
@@ -148,6 +184,33 @@ public class ShadowCompanionDeviceManager {
     throw new DeviceNotAssociatedException("Association does not exist");
   }
 
+  @Implementation(minSdk = VERSION_CODES.BAKLAVA)
+  protected void startObservingDevicePresence(ObservingDevicePresenceRequest request) {
+    Objects.requireNonNull(request, "ObservingDevicePresenceRequest cannot be null");
+    int associationId = request.getAssociationId();
+    lastObservingDevicePresenceRequestAssociationId = associationId;
+    for (RoboAssociationInfo association : associations) {
+      if (associationId == association.id()) {
+        observingAssociationsIds.add(associationId);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Returns the associationId from the request passed to {@code
+   * CompanionDeviceManager#startObservingDevicePresence(ObservingDevicePresenceRequest)}.
+   */
+  public int getLastObservingDevicePresenceRequestAssociationId() {
+    return lastObservingDevicePresenceRequestAssociationId;
+  }
+
+  @Implementation(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  protected void enableSystemDataSyncForTypes(int associationId, int flags) {
+    systemDataSyncFlags.put(
+        associationId, systemDataSyncFlags.getOrDefault(associationId, 0) | flags);
+  }
+
   /**
    * This method will return the last {@link AssociationRequest} passed to {@code
    * CompanionDeviceManager#associate(AssociationRequest, CompanionDeviceManager.Callback, Handler)}
@@ -160,6 +223,24 @@ public class ShadowCompanionDeviceManager {
    */
   public AssociationRequest getLastAssociationRequest() {
     return lastAssociationRequest;
+  }
+
+  /**
+   * This method will return the last input stream passed to {@code
+   * CompanionDeviceManager#attachSystemDataTransport(int, InputStream, OutputStream)}. for the
+   * given association, or null if no such association exists.
+   */
+  public InputStream getAttachedInputStream(int associationId) {
+    return attachedInputStreams.get(associationId);
+  }
+
+  /**
+   * This method will return the last output stream passed to {@code
+   * CompanionDeviceManager#attachSystemDataTransport(int, InputStream, OutputStream)}. for the
+   * given association, or null if no such association exists.
+   */
+  public OutputStream getAttachedOutputStream(int associationId) {
+    return attachedOutputStreams.get(associationId);
   }
 
   /**
@@ -208,6 +289,15 @@ public class ShadowCompanionDeviceManager {
     return lastObservingDevicePresenceDeviceAddress;
   }
 
+  /**
+   * Returns the system data sync flags passed to {@code
+   * CompanionDeviceManager#enableSystemDataSyncForTypes(int, int)} for the given association, or 0
+   * if no such association exists.
+   */
+  public int getSystemDataSyncFlags(int associationId) {
+    return systemDataSyncFlags.getOrDefault(associationId, 0);
+  }
+
   private void checkHasAssociation() {
     if (associations.isEmpty()) {
       throw new IllegalStateException("App must have an association before calling this API");
@@ -216,9 +306,28 @@ public class ShadowCompanionDeviceManager {
 
   @Implementation(minSdk = VERSION_CODES.TIRAMISU)
   protected List<AssociationInfo> getMyAssociations() {
+    return getAssociationInfos();
+  }
+
+  @Implementation(minSdk = VERSION_CODES.TIRAMISU)
+  protected List<AssociationInfo> getAllAssociations() {
+    return getAssociationInfos();
+  }
+
+  protected List<AssociationInfo> getAssociationInfos() {
     return this.associations.stream()
-        .map(this::createAssociationInfo)
+        .map(ShadowCompanionDeviceManager::createAssociationInfo)
         .collect(toCollection(ArrayList::new));
+  }
+
+  /**
+   * Returns true if the given associationId is being observed for device presence.
+   *
+   * @param associationId the associationId to check
+   * @return true if the given associationId is being observed for device presence, false otherwise
+   */
+  public boolean isObservingDevicePresence(int associationId) {
+    return observingAssociationsIds.contains(associationId);
   }
 
   /**
@@ -251,7 +360,7 @@ public class ShadowCompanionDeviceManager {
    * @param associationId - id of association to attempt removal for.
    * @return true if value was set previously by user, false otherwise.
    */
-  @Implementation(minSdk = Baklava.SDK_INT)
+  @Implementation(minSdk = BAKLAVA)
   protected boolean removeBond(int associationId) {
     lastRemoveBondAssociationId = associationId;
     Optional<RoboAssociationInfo> association =
@@ -262,8 +371,72 @@ public class ShadowCompanionDeviceManager {
     return specifiedRemovableIds.contains(associationId);
   }
 
+  /**
+   * Sets the current association info for the current device.
+   *
+   * <p>Any listener registered with {@link #addOnMessageReceivedListener(Executor, int,
+   * BiConsumer)} after this call is eligible for invocation via {@link #sendMessage(int, byte[],
+   * int[])} calls referencing the same association ID in {@link #selfAssociationInfo}.
+   */
+  public final void setSelfAssociationInfo(AssociationInfo selfAssociationInfo) {
+    this.selfAssociationInfo = selfAssociationInfo;
+  }
+
+  /**
+   * Loads the association info for the current device lazily, since building AssociationInfo is
+   * unsupported in older API levels.
+   */
+  private AssociationInfo getCurrentAssociation() {
+    return selfAssociationInfo != null
+        ? selfAssociationInfo
+        : createAssociationInfo(RoboAssociationInfo.builder().setDisplayName("self").build());
+  }
+
+  /**
+   * This method will return the registered listeners passed to {@code
+   * CompanionDeviceManager#addOnMessageReceivedListener(Executor, int, BiConsumer)} for the given
+   * {@code messageType}.
+   */
+  public ImmutableSet<BiConsumer<Integer, byte[]>> getMessageReceivedListeners(int messageType) {
+    return messageListenerRecords.stream()
+        .filter(record -> record.messageType == messageType)
+        .map(record -> record.listener)
+        .collect(toImmutableSet());
+  }
+
+  @Implementation(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  protected void addOnMessageReceivedListener(
+      Executor executor, int messageType, BiConsumer<Integer, byte[]> listener) {
+    int receiverAssociationId = getCurrentAssociation().getId();
+    messageListenerRecords.add(
+        new MessageListenerRecord(receiverAssociationId, messageType, listener, executor));
+  }
+
+  @Implementation(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  protected void removeOnMessageReceivedListener(
+      int messageType, BiConsumer<Integer, byte[]> listener) {
+    // This performs a linear search for the sake of implementation simplicity, since performance is
+    // usually not critical in Robolectric tests.
+    messageListenerRecords.removeIf(
+        record -> record.messageType == messageType && record.listener.equals(listener));
+  }
+
+  @Implementation(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  protected void sendMessage(int messageType, byte[] data, int[] associationIds) {
+    int senderId = getCurrentAssociation().getId();
+
+    // This performs a linear search for the sake of implementation simplicity, since performance is
+    // usually not critical in Robolectric tests.
+    messageListenerRecords.stream()
+        .filter(
+            record ->
+                record.messageType == messageType
+                    && Ints.contains(associationIds, record.receiverAssociationId))
+        .forEach(record -> record.executor.execute(() -> record.listener.accept(senderId, data)));
+  }
+
   /** Convert {@link RoboAssociationInfo} to actual {@link AssociationInfo}. */
-  private AssociationInfo createAssociationInfo(RoboAssociationInfo info) {
+  private static AssociationInfo createAssociationInfo(RoboAssociationInfo info) {
     AssociationInfoBuilder aiBuilder =
         AssociationInfoBuilder.newBuilder()
             .setId(info.id())
@@ -299,7 +472,7 @@ public class ShadowCompanionDeviceManager {
     return aiBuilder.build();
   }
 
-  private RoboAssociationInfo createShadowAssociationInfo(AssociationInfo info) {
+  private static RoboAssociationInfo createShadowAssociationInfo(AssociationInfo info) {
     Object associatedDevice = null;
     int systemDataSyncFlags = DEFAULT_SYSTEMDATASYNCFLAGS;
     if (ReflectionHelpers.hasField(AssociationInfo.class, "mAssociatedDevice")) {
@@ -339,6 +512,24 @@ public class ShadowCompanionDeviceManager {
     return shadowInstrumentation.checkPermission(
             permission, android.os.Process.myPid(), android.os.Process.myUid())
         == PERMISSION_GRANTED;
+  }
+
+  private static final class MessageListenerRecord {
+    private final int receiverAssociationId;
+    private final int messageType;
+    private final BiConsumer<Integer, byte[]> listener;
+    private final Executor executor;
+
+    MessageListenerRecord(
+        int receiverAssociationId,
+        int messageType,
+        BiConsumer<Integer, byte[]> listener,
+        Executor executor) {
+      this.receiverAssociationId = receiverAssociationId;
+      this.messageType = messageType;
+      this.listener = listener;
+      this.executor = executor;
+    }
   }
 
   /**

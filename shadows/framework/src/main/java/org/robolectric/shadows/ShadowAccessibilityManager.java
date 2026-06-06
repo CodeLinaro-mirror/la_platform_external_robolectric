@@ -1,7 +1,9 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.O;
 import static android.os.Build.VERSION_CODES.O_MR1;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 import static org.robolectric.RuntimeEnvironment.getApiLevel;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
@@ -22,6 +24,7 @@ import android.view.accessibility.AccessibilityManager.AccessibilityStateChangeL
 import android.view.accessibility.AccessibilityManager.TouchExplorationStateChangeListener;
 import android.view.accessibility.IAccessibilityManager;
 import android.view.accessibility.IAccessibilityManager.WindowTransformationSpec;
+import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType;
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,23 +36,21 @@ import java.util.concurrent.Executor;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.robolectric.annotation.ClassName;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.HiddenApi;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.annotation.Resetter;
-import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.reflector.Accessor;
-import org.robolectric.util.reflector.Direct;
+import org.robolectric.util.reflector.Constructor;
 import org.robolectric.util.reflector.ForType;
-import org.robolectric.versioning.AndroidVersions.U;
 
 @Implements(AccessibilityManager.class)
 public class ShadowAccessibilityManager {
   private static AccessibilityManager sInstance;
-  private static final Object sInstanceSync = new Object();
+  private static final Object sLock = new Object();
 
   @RealObject AccessibilityManager realAccessibilityManager;
   private static final List<AccessibilityEvent> sentAccessibilityEvents = new ArrayList<>();
@@ -58,6 +59,7 @@ public class ShadowAccessibilityManager {
       new ArrayList<>();
   private static List<AccessibilityServiceInfo> enabledAccessibilityServiceList = new ArrayList<>();
   private static List<ServiceInfo> accessibilityServiceList = new ArrayList<>();
+  private static final List<String> accessibilityShortcutTargets = new ArrayList<>();
   private static final HashMap<AccessibilityStateChangeListener, Handler>
       onAccessibilityStateChangeListeners = new HashMap<>();
   private static boolean touchExplorationEnabled;
@@ -66,23 +68,24 @@ public class ShadowAccessibilityManager {
 
   @Resetter
   public static void reset() {
-    synchronized (sInstanceSync) {
+    synchronized (sLock) {
       sInstance = null;
+      sentAccessibilityEvents.clear();
+      enabled = false;
+      installedAccessibilityServiceList.clear();
+      enabledAccessibilityServiceList.clear();
+      accessibilityServiceList.clear();
+      accessibilityShortcutTargets.clear();
+      onAccessibilityStateChangeListeners.clear();
+      touchExplorationEnabled = false;
+      isAccessibilityButtonSupported = true;
     }
-    sentAccessibilityEvents.clear();
-    enabled = false;
-    installedAccessibilityServiceList.clear();
-    enabledAccessibilityServiceList.clear();
-    accessibilityServiceList.clear();
-    onAccessibilityStateChangeListeners.clear();
-    touchExplorationEnabled = false;
-    isAccessibilityButtonSupported = true;
   }
 
   @HiddenApi
   @Implementation
   public static AccessibilityManager getInstance(Context context) throws Exception {
-    synchronized (sInstanceSync) {
+    synchronized (sLock) {
       if (sInstance == null) {
         sInstance = createInstance(context);
       }
@@ -92,16 +95,11 @@ public class ShadowAccessibilityManager {
 
   private static AccessibilityManager createInstance(Context context) {
     AccessibilityManager accessibilityManager =
-        Shadow.newInstance(
-            AccessibilityManager.class,
-            new Class[] {Context.class, IAccessibilityManager.class, int.class},
-            new Object[] {
-              context, ReflectionHelpers.createNullProxy(IAccessibilityManager.class), 0
-            });
-    ReflectionHelpers.setField(
-        accessibilityManager,
-        "mHandler",
-        new MyHandler(context.getMainLooper(), accessibilityManager));
+        reflector(AccessibilityManagerReflector.class)
+            .newInstance(
+                context, ReflectionHelpers.createNullProxy(IAccessibilityManager.class), 0);
+    reflector(AccessibilityManagerReflector.class, accessibilityManager)
+        .setHandler(new MyHandler(context.getMainLooper(), accessibilityManager));
     return accessibilityManager;
   }
 
@@ -114,35 +112,45 @@ public class ShadowAccessibilityManager {
   @Implementation(minSdk = O)
   protected void addAccessibilityStateChangeListener(
       AccessibilityStateChangeListener listener, Handler handler) {
-    onAccessibilityStateChangeListeners.put(listener, handler);
+    synchronized (sLock) {
+      onAccessibilityStateChangeListeners.put(listener, handler);
+    }
   }
 
   @Implementation
   protected boolean removeAccessibilityStateChangeListener(
       AccessibilityStateChangeListener listener) {
-    final boolean wasRegistered = onAccessibilityStateChangeListeners.containsKey(listener);
-    onAccessibilityStateChangeListeners.remove(listener);
+    final boolean wasRegistered;
+    synchronized (sLock) {
+      wasRegistered = onAccessibilityStateChangeListeners.containsKey(listener);
+      onAccessibilityStateChangeListeners.remove(listener);
+    }
     return wasRegistered;
   }
 
   @Implementation
   protected List<ServiceInfo> getAccessibilityServiceList() {
-    return Collections.unmodifiableList(accessibilityServiceList);
+    synchronized (sLock) {
+      return Collections.unmodifiableList(accessibilityServiceList);
+    }
   }
 
   public void setInteractiveUiTimeout(int interactiveUiTimeoutMillis) {
-    ReflectionHelpers.setField(
-        realAccessibilityManager, "mInteractiveUiTimeout", interactiveUiTimeoutMillis);
+    reflector(AccessibilityManagerReflector.class, realAccessibilityManager)
+        .setInteractiveUiTimeout(interactiveUiTimeoutMillis);
   }
 
   public void setNonInteractiveUiTimeout(int nonInteractiveUiTimeoutMillis) {
-    ReflectionHelpers.setField(
-        realAccessibilityManager, "mNonInteractiveUiTimeout", nonInteractiveUiTimeoutMillis);
+    reflector(AccessibilityManagerReflector.class, realAccessibilityManager)
+        .setNonInteractiveUiTimeout(nonInteractiveUiTimeoutMillis);
   }
 
   public void setAccessibilityServiceList(List<ServiceInfo> accessibilityServiceList) {
     Objects.requireNonNull(accessibilityServiceList);
-    ShadowAccessibilityManager.accessibilityServiceList = new ArrayList<>(accessibilityServiceList);
+    synchronized (sLock) {
+      ShadowAccessibilityManager.accessibilityServiceList =
+          new ArrayList<>(accessibilityServiceList);
+    }
     notifyAccessibilityServicesStateChangeListeners();
   }
 
@@ -150,28 +158,51 @@ public class ShadowAccessibilityManager {
   @Implementation
   protected List<AccessibilityServiceInfo> getEnabledAccessibilityServiceList(
       int feedbackTypeFlags) {
-    return Collections.unmodifiableList(enabledAccessibilityServiceList);
+    synchronized (sLock) {
+      return Collections.unmodifiableList(enabledAccessibilityServiceList);
+    }
   }
 
   public void setEnabledAccessibilityServiceList(
       List<AccessibilityServiceInfo> enabledAccessibilityServiceList) {
     Objects.requireNonNull(enabledAccessibilityServiceList);
-    ShadowAccessibilityManager.enabledAccessibilityServiceList =
-        new ArrayList<>(enabledAccessibilityServiceList);
+    synchronized (sLock) {
+      ShadowAccessibilityManager.enabledAccessibilityServiceList =
+          new ArrayList<>(enabledAccessibilityServiceList);
+    }
     notifyAccessibilityServicesStateChangeListeners();
   }
 
   @Implementation
   protected List<AccessibilityServiceInfo> getInstalledAccessibilityServiceList() {
-    return Collections.unmodifiableList(installedAccessibilityServiceList);
+    synchronized (sLock) {
+      return Collections.unmodifiableList(installedAccessibilityServiceList);
+    }
   }
 
   public void setInstalledAccessibilityServiceList(
       List<AccessibilityServiceInfo> installedAccessibilityServiceList) {
     Objects.requireNonNull(installedAccessibilityServiceList);
-    ShadowAccessibilityManager.installedAccessibilityServiceList =
-        new ArrayList<>(installedAccessibilityServiceList);
+    synchronized (sLock) {
+      ShadowAccessibilityManager.installedAccessibilityServiceList =
+          new ArrayList<>(installedAccessibilityServiceList);
+    }
     notifyAccessibilityServicesStateChangeListeners();
+  }
+
+  @Implementation(minSdk = BAKLAVA)
+  protected List<String> getAccessibilityShortcutTargets(@UserShortcutType int shortcutType) {
+    synchronized (sLock) {
+      return Collections.unmodifiableList(accessibilityShortcutTargets);
+    }
+  }
+
+  public void setAccessibilityShortcutTargets(List<String> accessibilityShortcutTargets) {
+    Objects.requireNonNull(accessibilityShortcutTargets);
+    synchronized (sLock) {
+      ShadowAccessibilityManager.accessibilityShortcutTargets.clear();
+      ShadowAccessibilityManager.accessibilityShortcutTargets.addAll(accessibilityShortcutTargets);
+    }
   }
 
   private void notifyAccessibilityServicesStateChangeListeners() {
@@ -191,11 +222,11 @@ public class ShadowAccessibilityManager {
     }
   }
 
-  @Implementation
+  @Filter
   protected void sendAccessibilityEvent(AccessibilityEvent event) {
-    sentAccessibilityEvents.add(event);
-    reflector(AccessibilityManagerReflector.class, realAccessibilityManager)
-        .sendAccessibilityEvent(event);
+    synchronized (sLock) {
+      sentAccessibilityEvents.add(event);
+    }
   }
 
   /**
@@ -203,17 +234,27 @@ public class ShadowAccessibilityManager {
    * via {@link #sendAccessibilityEvent}.
    */
   public ImmutableList<AccessibilityEvent> getSentAccessibilityEvents() {
-    return ImmutableList.copyOf(sentAccessibilityEvents);
+    synchronized (sLock) {
+      return ImmutableList.copyOf(sentAccessibilityEvents);
+    }
   }
 
   @Implementation
   protected boolean isEnabled() {
-    return enabled;
+    synchronized (sLock) {
+      return enabled;
+    }
   }
 
   public void setEnabled(boolean enabled) {
-    ShadowAccessibilityManager.enabled = enabled;
-    ReflectionHelpers.setField(realAccessibilityManager, "mIsEnabled", enabled);
+    HashMap<AccessibilityStateChangeListener, Handler> onAccessibilityStateChangeListeners;
+    synchronized (sLock) {
+      ShadowAccessibilityManager.enabled = enabled;
+      reflector(AccessibilityManagerReflector.class, realAccessibilityManager)
+          .setIsEnabled(enabled);
+      onAccessibilityStateChangeListeners =
+          new HashMap<>(ShadowAccessibilityManager.onAccessibilityStateChangeListeners);
+    }
     for (AccessibilityStateChangeListener l : onAccessibilityStateChangeListeners.keySet()) {
       if (l != null) {
         l.onAccessibilityStateChanged(enabled);
@@ -223,11 +264,15 @@ public class ShadowAccessibilityManager {
 
   @Implementation
   protected boolean isTouchExplorationEnabled() {
-    return touchExplorationEnabled;
+    synchronized (sLock) {
+      return touchExplorationEnabled;
+    }
   }
 
   public void setTouchExplorationEnabled(boolean touchExplorationEnabled) {
-    ShadowAccessibilityManager.touchExplorationEnabled = touchExplorationEnabled;
+    synchronized (sLock) {
+      ShadowAccessibilityManager.touchExplorationEnabled = touchExplorationEnabled;
+    }
     List<TouchExplorationStateChangeListener> listeners;
     if (getApiLevel() >= O) {
       listeners =
@@ -250,7 +295,9 @@ public class ShadowAccessibilityManager {
    */
   @Implementation(minSdk = O_MR1)
   protected static boolean isAccessibilityButtonSupported() {
-    return isAccessibilityButtonSupported;
+    synchronized (sLock) {
+      return isAccessibilityButtonSupported;
+    }
   }
 
   @HiddenApi
@@ -265,7 +312,7 @@ public class ShadowAccessibilityManager {
    * android.view.accessibility.DirectAccessibilityConnection} calls it to determine if any
    * transformations have occurred on this window.
    */
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
   protected @ClassName("android.view.accessibility.IAccessibilityManager.WindowTransformationSpec")
   Object getWindowTransformationSpec(int windowId) {
     // Return a value that represents no transformation.
@@ -282,7 +329,9 @@ public class ShadowAccessibilityManager {
    * value of {@link AccessibilityManager#isAccessibilityButtonSupported()}.
    */
   public static void setAccessibilityButtonSupported(boolean supported) {
-    isAccessibilityButtonSupported = supported;
+    synchronized (sLock) {
+      isAccessibilityButtonSupported = supported;
+    }
   }
 
   static class MyHandler extends Handler {
@@ -297,8 +346,7 @@ public class ShadowAccessibilityManager {
     @Override
     public void handleMessage(@Nonnull Message message) {
       if (message.what == DO_SET_STATE) {
-        ReflectionHelpers.callInstanceMethod(
-            accessibilityManager, "setState", ClassParameter.from(int.class, message.arg1));
+        reflector(AccessibilityManagerReflector.class, accessibilityManager).setState(message.arg1);
       } else {
         Log.w("AccessibilityManager", "Unknown message type: " + message.what);
       }
@@ -307,9 +355,8 @@ public class ShadowAccessibilityManager {
 
   @ForType(AccessibilityManager.class)
   interface AccessibilityManagerReflector {
-
-    @Direct
-    void sendAccessibilityEvent(AccessibilityEvent event);
+    @Constructor
+    AccessibilityManager newInstance(Context context, IAccessibilityManager service, int userId);
 
     @Accessor("mTouchExplorationStateChangeListeners")
     ArrayMap<TouchExplorationStateChangeListener, Handler>
@@ -317,6 +364,20 @@ public class ShadowAccessibilityManager {
 
     @Accessor("mServicesStateChangeListeners") // Only available on O+
     ArrayMap<AccessibilityServicesStateChangeListener, Executor> getServicesStateChangeListeners();
+
+    @Accessor("mHandler")
+    void setHandler(Handler handler);
+
+    @Accessor("mInteractiveUiTimeout")
+    void setInteractiveUiTimeout(int timeout);
+
+    @Accessor("mNonInteractiveUiTimeout")
+    void setNonInteractiveUiTimeout(int timeout);
+
+    @Accessor("mIsEnabled")
+    void setIsEnabled(boolean enabled);
+
+    void setState(int state);
   }
 
   @ForType(AccessibilityManager.class)

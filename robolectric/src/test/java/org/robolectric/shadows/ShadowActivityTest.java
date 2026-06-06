@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.O;
@@ -74,6 +75,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.R;
@@ -83,15 +85,16 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.annotation.LooperMode.Mode;
 import org.robolectric.fakes.RoboSplashScreen;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
 import org.robolectric.shadows.ShadowActivity.IntentForResult;
 import org.robolectric.shadows.ShadowActivity.IntentSenderRequest;
-import org.robolectric.util.TestRunnable;
-import org.robolectric.versioning.AndroidVersions.Baklava;
 
 /** Test of ShadowActivity. */
 @RunWith(AndroidJUnit4.class)
 @SuppressWarnings("RobolectricSystemContext") // preexisting when check was enabled
 public class ShadowActivityTest {
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
+
   private Activity activity;
 
   @Test
@@ -130,7 +133,6 @@ public class ShadowActivityTest {
     }
   }
 
-  @Config(minSdk = M)
   @Test
   public void createActivity_noDisplayNotFinished_shouldThrowIllegalStateException() {
     try {
@@ -435,25 +437,27 @@ public class ShadowActivityTest {
 
   @Test
   public void shouldRunUiTasksImmediatelyByDefault() {
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     activity = Robolectric.setupActivity(DialogLifeCycleActivity.class);
     activity.runOnUiThread(runnable);
-    assertTrue(runnable.wasRun);
+    assertThat(wasRun.get()).isTrue();
   }
 
   @Test
   @LooperMode(LEGACY)
-  @Config(maxSdk = Baklava.SDK_INT)
+  @Config(maxSdk = BAKLAVA)
   public void shouldQueueUiTasksWhenUiThreadIsPaused() {
     shadowOf(getMainLooper()).pause();
 
     activity = Robolectric.setupActivity(DialogLifeCycleActivity.class);
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     activity.runOnUiThread(runnable);
-    assertFalse(runnable.wasRun);
+    assertThat(wasRun.get()).isFalse();
 
     shadowOf(getMainLooper()).idle();
-    assertTrue(runnable.wasRun);
+    assertThat(wasRun.get()).isTrue();
   }
 
   /**
@@ -464,9 +468,10 @@ public class ShadowActivityTest {
   @LooperMode(Mode.PAUSED)
   public void shouldExecutePostedUiTasksInRealisticLooper() {
     activity = Robolectric.setupActivity(DialogLifeCycleActivity.class);
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     activity.runOnUiThread(runnable);
-    assertTrue(runnable.wasRun);
+    assertThat(wasRun.get()).isTrue();
   }
 
   @Test
@@ -1727,13 +1732,35 @@ public class ShadowActivityTest {
   @Test
   @Config(minSdk = VERSION_CODES.R)
   public void getDisplay_succeeds() {
-    try {
-      System.setProperty("robolectric.createActivityContexts", "true");
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
 
-      Activity activity = Robolectric.setupActivity(Activity.class);
-      assertThat(activity.getDisplay()).isNotNull();
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", "false");
+    Activity activity = Robolectric.setupActivity(Activity.class);
+    assertThat(activity.getDisplay()).isNotNull();
+  }
+
+  @Test
+  @Config(minSdk = VERSION_CODES.R)
+  public void setLocusContext_updatesLastLocusContextFields() {
+    try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class)) {
+      Activity activity = controller.setup().get();
+      ShadowActivity shadowActivity = shadowOf(activity);
+
+      assertThat(shadowActivity.getLastLocusContextId()).isNull();
+      assertThat(shadowActivity.getLastLocusContextExtras()).isNull();
+
+      activity.setLocusContext(new LocusId("test_locus_id"), /* bundle= */ null);
+      assertThat(shadowActivity.getLastLocusContextId()).isEqualTo(new LocusId("test_locus_id"));
+      assertThat(shadowActivity.getLastLocusContextExtras()).isNull();
+
+      Bundle extras = new Bundle();
+      extras.putString("test", "hello");
+      activity.setLocusContext(new LocusId("test_locus_id_2"), extras);
+      assertThat(shadowActivity.getLastLocusContextId()).isEqualTo(new LocusId("test_locus_id_2"));
+      assertThat(shadowActivity.getLastLocusContextExtras()).isEqualTo(extras);
+
+      activity.setLocusContext(/* locusId= */ null, /* bundle= */ null);
+      assertThat(shadowActivity.getLastLocusContextId()).isNull();
+      assertThat(shadowActivity.getLastLocusContextExtras()).isNull();
     }
   }
 

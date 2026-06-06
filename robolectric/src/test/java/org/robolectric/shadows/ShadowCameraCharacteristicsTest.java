@@ -1,10 +1,10 @@
 package org.robolectric.shadows;
 
 import static com.google.common.truth.Truth.assertThat;
-import static org.junit.Assert.fail;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.impl.CameraMetadataNative;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -21,13 +21,8 @@ public class ShadowCameraCharacteristicsTest {
   @Test
   public void testSetExistingKey() {
     shadowOf(cameraCharacteristics).set(key0, 1);
-
-    try {
-      shadowOf(cameraCharacteristics).set(key0, 1);
-      fail();
-    } catch (IllegalArgumentException e) {
-      // Expected
-    }
+    shadowOf(cameraCharacteristics).set(key0, 2);
+    assertThat(cameraCharacteristics.get(key0)).isEqualTo(2);
   }
 
   @Test
@@ -40,5 +35,20 @@ public class ShadowCameraCharacteristicsTest {
     shadowOf(cameraCharacteristics).set(key0, 1);
 
     assertThat(cameraCharacteristics.get(key0)).isEqualTo(1);
+  }
+
+  @Test
+  public void getNativeCopy_doesNotNPE() {
+    CameraMetadataNative nativeCopy = cameraCharacteristics.getNativeCopy();
+    assertThat(nativeCopy).isNotNull();
+  }
+
+  @Test
+  public void setKey_intArray() {
+    int[] capabilities = new int[] {1, 2, 3};
+    shadowOf(cameraCharacteristics)
+        .set(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES, capabilities);
+    assertThat(cameraCharacteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES))
+        .isEqualTo(capabilities);
   }
 }

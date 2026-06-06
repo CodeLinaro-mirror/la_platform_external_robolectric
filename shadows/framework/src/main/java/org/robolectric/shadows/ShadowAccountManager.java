@@ -1,6 +1,5 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.LOLLIPOP_MR1;
 import static android.os.Build.VERSION_CODES.O;
 
 import android.accounts.Account;
@@ -29,17 +28,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nullable;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.Resetter;
-import org.robolectric.util.Scheduler.IdleState;
 
 @Implements(AccountManager.class)
 public class ShadowAccountManager {
 
-  private final List<Account> accounts = new ArrayList<>();
+  private final List<Account> accounts = new CopyOnWriteArrayList<>();
   private final Map<Account, Map<String, String>> authTokens = new HashMap<>();
   private final Map<String, AuthenticatorDescription> authenticators = new LinkedHashMap<>();
 
@@ -48,10 +48,11 @@ public class ShadowAccountManager {
    * to accounts of any type. Otherwise, the listener is only notified of changes to accounts of the
    * given type.
    */
-  private final Map<OnAccountsUpdateListener, Set<String>> listeners = new LinkedHashMap<>();
+  private final Map<OnAccountsUpdateListener, Set<String>> listeners =
+      Collections.synchronizedMap(new HashMap<>());
 
   private final Map<Account, Map<String, String>> userData = new HashMap<>();
-  private final Map<Account, String> passwords = new HashMap<>();
+  private final Map<Account, String> passwords = new ConcurrentHashMap<>();
   private final Map<Account, Set<String>> accountFeatures = new HashMap<>();
   private final Map<Account, Set<String>> packageVisibleAccounts = new HashMap<>();
 
@@ -198,7 +199,7 @@ public class ShadowAccountManager {
    * Removes the account unless {@link #setRemoveAccountIntent} has been set. If set, the future
    * Bundle will include the Intent and {@link AccountManager#KEY_BOOLEAN_RESULT} will be false.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected AccountManagerFuture<Bundle> removeAccount(
       Account account,
       Activity activity,
@@ -224,8 +225,11 @@ public class ShadowAccountManager {
         });
   }
 
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected boolean removeAccountExplicitly(Account account) {
+    if (account == null) {
+      return false;
+    }
     passwords.remove(account);
     userData.remove(account);
     if (accounts.remove(account)) {
@@ -263,9 +267,12 @@ public class ShadowAccountManager {
       @Nullable Handler handler,
       boolean updateImmediately,
       @Nullable String[] accountTypes) {
-    // TODO: Match real method behavior by throwing IllegalStateException.
+    if (listener == null) {
+      throw new IllegalArgumentException("the listener is null");
+    }
+
     if (listeners.containsKey(listener)) {
-      return;
+      throw new IllegalStateException("this listener is already added");
     }
 
     Set<String> types = null;
@@ -478,11 +485,13 @@ public class ShadowAccountManager {
 
   private void notifyListeners(Account changedAccount) {
     Account[] accounts = getAccounts();
-    for (Map.Entry<OnAccountsUpdateListener, Set<String>> entry : listeners.entrySet()) {
-      OnAccountsUpdateListener listener = entry.getKey();
-      Set<String> types = entry.getValue();
-      if (types == null || types.contains(changedAccount.type)) {
-        notifyListener(listener, types, accounts);
+    synchronized (listeners) {
+      for (Map.Entry<OnAccountsUpdateListener, Set<String>> entry : listeners.entrySet()) {
+        OnAccountsUpdateListener listener = entry.getKey();
+        Set<String> types = entry.getValue();
+        if (types == null || types.contains(changedAccount.type)) {
+          notifyListener(listener, types, accounts);
+        }
       }
     }
   }
@@ -765,6 +774,46 @@ public class ShadowAccountManager {
     }
 
     return result.toArray(new Account[0]);
+  }
+
+  @Implementation
+  protected AccountManagerFuture<Bundle> confirmCredentials(
+      final Account account,
+      final Bundle options,
+      final Activity activity,
+      final AccountManagerCallback<Bundle> callback,
+      final Handler handler) {
+    if (account == null) {
+      throw new IllegalArgumentException("account is null");
+    }
+    return start(
+        new BaseRoboAccountManagerFuture<Bundle>(callback, handler) {
+          @Override
+          public Bundle doWork() throws AuthenticatorException {
+            Bundle result = new Bundle();
+            if (!authenticators.containsKey(account.type)) {
+              throw new AuthenticatorException("No authenticator specified for " + account.type);
+            }
+            String password = null;
+            if (options != null) {
+              password = options.getString(AccountManager.KEY_PASSWORD);
+            }
+            if (activity == null && password == null) {
+              result.putParcelable(AccountManager.KEY_INTENT, new Intent());
+            } else {
+              result.putString(AccountManager.KEY_ACCOUNT_NAME, account.name);
+              result.putString(AccountManager.KEY_ACCOUNT_TYPE, account.type);
+              if (password != null) {
+                result.putBoolean(
+                    AccountManager.KEY_BOOLEAN_RESULT, password.equals(passwords.get(account)));
+              } else {
+                result.putBoolean(AccountManager.KEY_BOOLEAN_RESULT, true);
+              }
+              result.putLong(AccountManager.KEY_LAST_AUTHENTICATED_TIME, -1);
+            }
+            return result;
+          }
+        });
   }
 
   /**

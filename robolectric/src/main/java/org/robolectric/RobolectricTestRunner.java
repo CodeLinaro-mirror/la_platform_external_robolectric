@@ -3,7 +3,6 @@ package org.robolectric;
 import com.google.auto.service.AutoService;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Method;
@@ -16,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.ServiceLoader;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Priority;
 import org.junit.runner.notification.RunListener;
@@ -35,7 +35,6 @@ import org.robolectric.internal.AndroidSandbox;
 import org.robolectric.internal.DefaultManifestFactory;
 import org.robolectric.internal.ManifestFactory;
 import org.robolectric.internal.ManifestIdentifier;
-import org.robolectric.internal.MavenManifestFactory;
 import org.robolectric.internal.SandboxManager;
 import org.robolectric.internal.SandboxTestRunner;
 import org.robolectric.internal.TestEnvironment;
@@ -47,11 +46,13 @@ import org.robolectric.internal.bytecode.SandboxClassLoader;
 import org.robolectric.internal.bytecode.ShadowMap;
 import org.robolectric.internal.bytecode.ShadowWrangler;
 import org.robolectric.manifest.AndroidManifest;
+import org.robolectric.pluginapi.MethodHandleDecorator;
 import org.robolectric.pluginapi.Sdk;
 import org.robolectric.pluginapi.SdkPicker;
 import org.robolectric.pluginapi.config.ConfigurationStrategy;
 import org.robolectric.pluginapi.config.ConfigurationStrategy.Configuration;
 import org.robolectric.pluginapi.config.GlobalConfigProvider;
+import org.robolectric.pluginapi.perf.Metadata;
 import org.robolectric.util.Logger;
 import org.robolectric.util.PerfStatsCollector;
 import org.robolectric.util.ReflectionHelpers;
@@ -83,7 +84,8 @@ public class RobolectricTestRunner extends SandboxTestRunner {
   protected static ImmutableList<RunListener> loadRunListeners() {
     ServiceLoader<RunListener> sl =
         ServiceLoader.load(RunListener.class, Thread.currentThread().getContextClassLoader());
-    List<RunListener> runListeners = sl.stream().map(ServiceLoader.Provider::get).toList();
+    List<RunListener> runListeners =
+        sl.stream().map(ServiceLoader.Provider::get).collect(Collectors.toList());
     for (RunListener listener : runListeners) {
       if (!listener.getClass().getPackageName().startsWith("org.robolectric")) {
         Logger.warn(
@@ -157,10 +159,11 @@ public class RobolectricTestRunner extends SandboxTestRunner {
    */
   @Override
   @Nonnull
-  protected ClassHandler createClassHandler(ShadowMap shadowMap, Sandbox sandbox) {
+  protected ClassHandler createClassHandler(
+      ShadowMap shadowMap, Sandbox sandbox, List<MethodHandleDecorator> decorators) {
     int apiLevel = ((AndroidSandbox) sandbox).getSdk().getApiLevel();
     AndroidSdkShadowMatcher shadowMatcher = new AndroidSdkShadowMatcher(apiLevel);
-    return classHandlerBuilder.build(shadowMap, shadowMatcher, getInterceptors());
+    return classHandlerBuilder.build(shadowMap, shadowMatcher, getInterceptors(), decorators);
   }
 
   @Override
@@ -285,9 +288,7 @@ public class RobolectricTestRunner extends SandboxTestRunner {
 
     PerfStatsCollector perfStatsCollector = PerfStatsCollector.getInstance();
     Sdk sdk = roboMethod.getSdk();
-    perfStatsCollector.putMetadata(
-        AndroidMetadata.class,
-        new AndroidMetadata(ImmutableMap.of("ro.build.version.sdk", "" + sdk.getApiLevel())));
+    perfStatsCollector.putMetadata(new Metadata(sdk.getApiLevel()));
 
     Logger.lifecycle(
         roboMethod.getDeclaringClass().getName()
@@ -369,12 +370,12 @@ public class RobolectricTestRunner extends SandboxTestRunner {
    * @param config Specification of the SDK version, manifest file, package name, etc.
    */
   protected ManifestFactory getManifestFactory(Config config) {
-    Properties buildSystemApiProperties = getBuildSystemApiProperties();
-    if (buildSystemApiProperties != null) {
-      return new DefaultManifestFactory(buildSystemApiProperties);
+    Properties properties = getBuildSystemApiProperties();
+    if (properties == null) {
+      properties = new Properties();
     }
 
-    return new MavenManifestFactory();
+    return new DefaultManifestFactory(properties);
   }
 
   protected Properties getBuildSystemApiProperties() {

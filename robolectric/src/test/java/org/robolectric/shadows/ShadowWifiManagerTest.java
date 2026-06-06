@@ -1,10 +1,12 @@
 package org.robolectric.shadows;
 
 import static android.net.wifi.WifiManager.SCAN_RESULTS_AVAILABLE_ACTION;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 import static androidx.test.core.app.ApplicationProvider.getApplicationContext;
 import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.util.concurrent.MoreExecutors.directExecutor;
@@ -27,6 +29,7 @@ import android.net.ConnectivityManager;
 import android.net.DhcpInfo;
 import android.net.MacAddress;
 import android.net.NetworkInfo;
+import android.net.wifi.BlockingOption;
 import android.net.wifi.ScanResult;
 import android.net.wifi.SoftApConfiguration;
 import android.net.wifi.WifiConfiguration;
@@ -58,7 +61,6 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.versioning.AndroidVersions.U;
 
 @RunWith(AndroidJUnit4.class)
 public class ShadowWifiManagerTest {
@@ -133,6 +135,44 @@ public class ShadowWifiManagerTest {
 
     wifiManager.setWifiEnabled(false);
     assertThat(wifiManager.getWifiState()).isEqualTo(WifiManager.WIFI_STATE_DISABLED);
+  }
+
+  @Test
+  public void setWifiEnabled_whenNotModifiableAndWifiIsEnabled_doesNotChangeState() {
+    wifiManager.setWifiEnabled(true);
+    shadowOf(wifiManager).setWifiModifiable(false);
+
+    // Try to disable WiFi. Should return false as state is different, and state should not change.
+    assertThat(wifiManager.setWifiEnabled(false)).isFalse();
+    assertThat(wifiManager.getWifiState()).isEqualTo(WifiManager.WIFI_STATE_ENABLED);
+
+    // Try to enable WiFi. Should return true as state is same, and state should not change.
+    assertThat(wifiManager.setWifiEnabled(true)).isTrue();
+    assertThat(wifiManager.getWifiState()).isEqualTo(WifiManager.WIFI_STATE_ENABLED);
+  }
+
+  @Test
+  public void setWifiEnabled_whenNotModifiableAndWifiIsDisabled_doesNotChangeState() {
+    wifiManager.setWifiEnabled(false);
+    shadowOf(wifiManager).setWifiModifiable(false);
+
+    // Try to enable WiFi. Should return false as state is different, and state should not change.
+    assertThat(wifiManager.setWifiEnabled(true)).isFalse();
+    assertThat(wifiManager.getWifiState()).isEqualTo(WifiManager.WIFI_STATE_DISABLED);
+
+    // Try to disable WiFi. Should return true as state is same, and state should not change.
+    assertThat(wifiManager.setWifiEnabled(false)).isTrue();
+    assertThat(wifiManager.getWifiState()).isEqualTo(WifiManager.WIFI_STATE_DISABLED);
+  }
+
+  @Test
+  public void setWifiEnabled_whenModifiableIsRestored_changesState() {
+    wifiManager.setWifiEnabled(true);
+    shadowOf(wifiManager).setWifiModifiable(false);
+    shadowOf(wifiManager).setWifiModifiable(true);
+
+    assertThat(wifiManager.setWifiEnabled(false)).isTrue();
+    assertThat(wifiManager.isWifiEnabled()).isFalse();
   }
 
   @Test
@@ -285,6 +325,19 @@ public class ShadowWifiManagerTest {
     assertThat(addNetworkResult).isNotNull();
     assertThat(addNetworkResult.statusCode).isEqualTo(AddNetworkResult.STATUS_SUCCESS);
     assertThat(wifiManager.getConfiguredNetworks()).hasSize(1);
+  }
+
+  @Test
+  @Config(minSdk = S)
+  public void addNetworkPrivileged_setAddNetworkPrivilegedResult_shouldReturnResult() {
+    AddNetworkResult expectedResult =
+        new AddNetworkResult(
+            AddNetworkResult.STATUS_INVALID_CONFIGURATION_ENTERPRISE, /* networkId= */ -1);
+    shadowOf(wifiManager).setAddNetworkPrivilegedResult(expectedResult);
+
+    AddNetworkResult addNetworkResult = wifiManager.addNetworkPrivileged(new WifiConfiguration());
+
+    assertThat(addNetworkResult).isEqualTo(expectedResult);
   }
 
   @Test
@@ -709,7 +762,7 @@ public class ShadowWifiManagerTest {
     wifiManager.addOnWifiUsabilityStatsListener(directExecutor(), mockListener);
 
     // WHEN
-    WifiUsabilityStatsEntryBuilder builder = new WifiUsabilityStatsEntryBuilder();
+    WifiUsabilityStatsEntryBuilder builder = WifiUsabilityStatsEntryBuilder.newBuilder();
     builder
         .setTimeStampMillis(1234567L)
         .setRssi(23)
@@ -798,7 +851,7 @@ public class ShadowWifiManagerTest {
         mock(WifiManager.OnWifiUsabilityStatsListener.class);
     wifiManager.addOnWifiUsabilityStatsListener(directExecutor(), mockListener);
 
-    WifiUsabilityStatsEntryBuilder builder = new WifiUsabilityStatsEntryBuilder();
+    WifiUsabilityStatsEntryBuilder builder = WifiUsabilityStatsEntryBuilder.newBuilder();
     builder
         .setTimeStampMillis(1234567L)
         .setRssi(23)
@@ -826,7 +879,7 @@ public class ShadowWifiManagerTest {
         .setCellularDataNetworkType(0)
         .setCellularSignalStrengthDbm(0)
         .setCellularSignalStrengthDb(0)
-        .setSameRegisteredCell(false);
+        .setIsSameRegisteredCell(false);
 
     // WHEN
     wifiManager.removeOnWifiUsabilityStatsListener(mockListener);
@@ -1235,7 +1288,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void addLocalOnlyConnectionFailureListener_nullExecutor_throwsIllegalArgumentException() {
     assertThrows(
         IllegalArgumentException.class,
@@ -1245,7 +1298,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void addLocalOnlyConnectionFailureListener_nullListener_throwsIllegalArgumentException() {
     assertThrows(
         IllegalArgumentException.class,
@@ -1255,7 +1308,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void
       removeLocalOnlyConnectionFailureListener_nullListener_throwsIllegalArgumentException() {
     assertThrows(
@@ -1264,7 +1317,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void triggerLocalConnectionFailure_callbackTriggered() throws Exception {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     TestFailureListener listener = new TestFailureListener();
@@ -1288,7 +1341,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void triggerLocalConnectionFailure_multipleCallbacksRegistered_allCallbacksTriggered()
       throws Exception {
     ExecutorService executor = Executors.newSingleThreadExecutor();
@@ -1319,7 +1372,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void
       triggerLocalConnectionFailure_multipleCallbacksRegisteredOnDifferentExecutors_allCallbacksTriggered()
           throws Exception {
@@ -1353,7 +1406,7 @@ public class ShadowWifiManagerTest {
   }
 
   @Test
-  @Config(minSdk = U.SDK_INT)
+  @Config(minSdk = UPSIDE_DOWN_CAKE)
   public void triggerLocalConnectionFailure_listenerRemovedBeforeTrigger_callbackNotInvoked() {
     ExecutorService executor = Executors.newSingleThreadExecutor();
     TestFailureListener listener = new TestFailureListener();
@@ -1407,6 +1460,21 @@ public class ShadowWifiManagerTest {
         .isEqualTo(WifiManager.STATUS_NETWORK_SUGGESTIONS_ERROR_APP_DISALLOWED);
 
     assertThat(wifiManager.getNetworkSuggestions()).isEmpty();
+  }
+
+  @Test
+  @Config(minSdk = BAKLAVA)
+  public void disallowCurrentSuggestedNetwork_addsBlockingOptions() {
+    BlockingOption blockingOption1 =
+        new BlockingOption.Builder(10).setBlockingBssidOnly(true).build();
+    BlockingOption blockingOption2 =
+        new BlockingOption.Builder(20).setBlockingBssidOnly(false).build();
+
+    wifiManager.disallowCurrentSuggestedNetwork(blockingOption1);
+    wifiManager.disallowCurrentSuggestedNetwork(blockingOption2);
+
+    assertThat(shadowOf(wifiManager).getDisallowedBlockingOptions())
+        .containsExactly(blockingOption1, blockingOption2);
   }
 
   private static final class IncomingFailure {

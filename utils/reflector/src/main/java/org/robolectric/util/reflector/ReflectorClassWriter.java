@@ -5,6 +5,7 @@ import static org.objectweb.asm.Opcodes.ACC_PRIVATE;
 import static org.objectweb.asm.Opcodes.ACC_PUBLIC;
 import static org.objectweb.asm.Opcodes.ACC_STATIC;
 import static org.objectweb.asm.Opcodes.ACC_SUPER;
+import static org.objectweb.asm.Opcodes.ACC_VOLATILE;
 import static org.objectweb.asm.Opcodes.V1_5;
 
 import java.lang.annotation.Annotation;
@@ -22,6 +23,7 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.GeneratorAdapter;
+import org.robolectric.util.reflector.Direct.DirectFormat;
 
 @SuppressWarnings("NewApi")
 class ReflectorClassWriter extends ClassWriter {
@@ -198,7 +200,12 @@ class ReflectorClassWriter extends ClassWriter {
     void write() {
       // write our field to hold target field reference (but just once)...
       if (fieldRefs.add(targetFieldName)) {
-        visitField(ACC_PRIVATE | ACC_STATIC, fieldRefName, FIELD_TYPE.getDescriptor(), null, null);
+        visitField(
+            ACC_PRIVATE | ACC_STATIC | ACC_VOLATILE,
+            fieldRefName,
+            FIELD_TYPE.getDescriptor(),
+            null,
+            null);
       }
 
       visitCode();
@@ -277,7 +284,7 @@ class ReflectorClassWriter extends ClassWriter {
     void write() {
       // write field to hold method reference...
       visitField(
-          ACC_PRIVATE | ACC_STATIC,
+          ACC_PRIVATE | ACC_STATIC | ACC_VOLATILE,
           constructorRefName,
           CONSTRUCTOR_TYPE.getDescriptor(),
           null,
@@ -405,7 +412,12 @@ class ReflectorClassWriter extends ClassWriter {
 
     void write() {
       // write field to hold method reference...
-      visitField(ACC_PRIVATE | ACC_STATIC, methodRefName, METHOD_TYPE.getDescriptor(), null, null);
+      visitField(
+          ACC_PRIVATE | ACC_STATIC | ACC_VOLATILE,
+          methodRefName,
+          METHOD_TYPE.getDescriptor(),
+          null,
+          null);
 
       visitCode();
 
@@ -588,11 +600,19 @@ class ReflectorClassWriter extends ClassWriter {
     String getMethodName() {
       String methodName = iMethod.getName();
       if (iMethod.isAnnotationPresent(Direct.class) || directModifier) {
-        methodName =
-            "$$robo$$"
-                + targetType.getClassName().replace('.', '_').replace('$', '_')
-                + "$"
-                + methodName;
+        DirectFormat format =
+            iMethod.isAnnotationPresent(Direct.class)
+                ? iMethod.getAnnotation(Direct.class).format()
+                : DirectFormat.DEFAULT;
+        if (format == DirectFormat.DEFAULT) {
+          methodName =
+              "$$robo$$"
+                  + targetType.getClassName().replace('.', '_').replace('$', '_')
+                  + "$"
+                  + methodName;
+        } else {
+          methodName = "$$robo$$" + methodName + "$nativeBinding";
+        }
       }
       return methodName;
     }

@@ -159,7 +159,7 @@ public class ShadowLogTest {
     // assert that the new handler captures the message
     assertEquals("msg", captured[0]);
     // reset the handler
-    Log.setWtfHandler(prevWtfHandler);
+    assertThat(Log.setWtfHandler(prevWtfHandler)).isNotNull();
 
     assertLogged(Log.ASSERT, "tag", "msg", throwable);
   }
@@ -369,6 +369,18 @@ public class ShadowLogTest {
       assertThat(new String(bos.toByteArray(), UTF_8)).contains("RuntimeException");
     } finally {
       ShadowLog.stream = old;
+    }
+  }
+
+  @Test
+  public void captureLogs_disabled() {
+    ShadowLog.setCaptureLogsEnabled(false);
+    try {
+      // verify logging to stream still works
+      shouldLogToProvidedStream();
+      assertThrows(IllegalStateException.class, () -> ShadowLog.getLogs());
+    } finally {
+      ShadowLog.setCaptureLogsEnabled(true);
     }
   }
 }

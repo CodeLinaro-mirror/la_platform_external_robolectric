@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.inject.Inject;
 import org.robolectric.util.Logger;
 import org.robolectric.util.PerfStatsCollector;
-import org.robolectric.util.Util;
 
 /**
  * Class loader that modifies the bytecode of Android classes to insert calls to Robolectric's
@@ -83,10 +82,15 @@ public class SandboxClassLoader extends URLClassLoader {
   }
 
   private static URL[] getClassPathUrls(ClassLoader classloader) {
+    URL[] urls = null;
     if (classloader instanceof URLClassLoader) {
-      return ((URLClassLoader) classloader).getURLs();
+      urls = ((URLClassLoader) classloader).getURLs();
+    } else {
+      urls = parseJavaClassPath();
     }
-    return parseJavaClassPath();
+    PerfStatsCollector.getInstance()
+        .recordCount("SandboxClassLoader.getClassPathUrls", urls.length);
+    return urls;
   }
 
   // TODO(https://github.com/google/guava/issues/2956): Use a public API once one is available.
@@ -111,14 +115,27 @@ public class SandboxClassLoader extends URLClassLoader {
     if (config.shouldAcquireResource(name)) {
       return getResourceUrl(name);
     }
+
+    // Some tools (e.g. Android Studio Coverage) load Android class files as resources to perform
+    // instrumentation on them. If this occurs, we want to ensure to use the classes in android-all.
+    // See https://github.com/robolectric/robolectric/issues/3023 for more details.
+    URL fromLocal = getResourceUrl(name);
+    if (fromLocal != null && name.endsWith(".class")) {
+      // Remove the ".class" suffix and convert to fully qualified name.
+      String className = name.substring(0, name.length() - 6).replace('/', '.');
+      if (config.shouldAcquire(className)) {
+        return fromLocal;
+      }
+    }
+
     URL fromParent = super.getResource(name);
     if (fromParent != null) {
       return fromParent;
     }
-    return getResourceUrl(name);
+    return fromLocal;
   }
 
-  private URL getResourceUrl(String name) {
+  protected URL getResourceUrl(String name) {
     URL result = resourceProvider.getResource(name);
     if (LOG_RESOURCE_USAGE && result != null) {
       PerfStatsCollector.getInstance().incrementCount("SandboxClassLoader.getResource " + name);
@@ -136,7 +153,20 @@ public class SandboxClassLoader extends URLClassLoader {
       }
       return fromUrlsClassLoader;
     }
+    InputStream fromAlternateClassLoader = getClassBytesFromAlternateClassLoader(resName);
+    if (fromAlternateClassLoader != null) {
+      return fromAlternateClassLoader;
+    }
     return super.getResourceAsStream(resName);
+  }
+
+  /**
+   * This exists to be overridden by the simulator class loader. It allows the simulator class
+   * loader to prefer classes from the deploy jar (e.g. compiled resource jars) over classes from
+   * the runtime classpath.
+   */
+  protected InputStream getClassBytesFromAlternateClassLoader(String classResName) {
+    return null;
   }
 
   @Override
@@ -165,7 +195,7 @@ public class SandboxClassLoader extends URLClassLoader {
     }
   }
 
-  protected Class<?> maybeInstrumentClass(String className) throws ClassNotFoundException {
+  private Class<?> maybeInstrumentClass(String className) throws ClassNotFoundException {
     byte[] classBytes = getByteCode(className);
     ClassDetails classDetails = new ClassDetails(classBytes);
     if (config.shouldInstrument(classDetails)) {
@@ -189,13 +219,13 @@ public class SandboxClassLoader extends URLClassLoader {
     }
   }
 
-  protected byte[] getByteCode(String className) throws ClassNotFoundException {
+  private byte[] getByteCode(String className) throws ClassNotFoundException {
     try (InputStream classBytesStream = getClassBytesAsStreamPreferringLocalUrls(className)) {
       if (classBytesStream == null) {
         throw new ClassNotFoundException(className);
       }
 
-      return Util.readBytes(classBytesStream);
+      return classBytesStream.readAllBytes();
     } catch (IOException e) {
       throw new ClassNotFoundException("couldn't load " + className, e);
     }

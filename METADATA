@@ -7,13 +7,13 @@ description: "Android Unit Testing Framework"
 third_party {
   license_type: NOTICE
   last_upgrade_date {
-    year: 2025
-    month: 6
-    day: 10
+    year: 2026
+    month: 3
+    day: 26
   }
   identifier {
     type: "Git"
     value: "https://github.com/robolectric/robolectric/tree/google"
-    version: "5f047b66f81c7ba4697cbe9508fdfb1d18a892a7"
+    version: "2d6410d6434cd14356fc76d875c3402817c16fe0"
   }
 }

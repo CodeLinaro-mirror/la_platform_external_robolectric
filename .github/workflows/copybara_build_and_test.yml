@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Set up JDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'adopt'
           java-version-file: .github/.java-version
@@ -38,7 +38,7 @@ jobs:
             SKIP_ERRORPRONE=true SKIP_JAVADOC=true \
             ../gradlew test --stacktrace --continue \
             -Drobolectric.alwaysIncludeVariantMarkersInTestName=true \
-            -Drobolectric.enabledSdks=34 \
+            -Drobolectric.enabledSdks=36 \
             -Dorg.gradle.workers.max=2 \
             -x :integration_tests:nativegraphics:test \
             -x :integration_tests:sdkcompat:test

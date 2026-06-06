@@ -4,16 +4,19 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import android.app.Application;
 import android.content.Context;
 import android.net.Network;
+import android.net.nsd.DiscoveryRequest;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdManager.DiscoveryListener;
 import android.net.nsd.NsdManager.RegistrationListener;
 import android.net.nsd.NsdManager.ResolveListener;
+import android.net.nsd.NsdManager.ServiceInfoCallback;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Build.VERSION_CODES;
 import androidx.test.core.app.ApplicationProvider;
@@ -157,7 +160,7 @@ public final class ShadowNsdManagerTest {
     serviceInfo2.setServiceName("test_service2");
     serviceInfo2.setServiceType("foo.baz");
     assertThrows(
-        UnsupportedOperationException.class,
+        IllegalArgumentException.class,
         () ->
             nsdManager.registerService(
                 serviceInfo2, NsdManager.PROTOCOL_DNS_SD, registrationListener));
@@ -167,8 +170,7 @@ public final class ShadowNsdManagerTest {
   public void unregisterService_withUnregisteredListener_throwsException() {
     // Try to unregister without ever registering.
     assertThrows(
-        UnsupportedOperationException.class,
-        () -> nsdManager.unregisterService(registrationListener));
+        IllegalArgumentException.class, () -> nsdManager.unregisterService(registrationListener));
     // No callbacks should happen.
     verify(registrationListener, never()).onServiceRegistered(any());
     verify(registrationListener, never()).onServiceUnregistered(any());
@@ -208,6 +210,23 @@ public final class ShadowNsdManagerTest {
     verify(discoveryListener).onDiscoveryStarted(serviceType);
   }
 
+  @Config(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  @Test
+  public void discoverServices_withDiscoveryRequest_invokesListener() {
+    // First register for service discovery.
+    String serviceType = "foo.bar";
+    DiscoveryRequest discoveryRequest = new DiscoveryRequest.Builder(serviceType).build();
+    nsdManager.discoverServices(discoveryRequest, fakeExecutor, discoveryListener);
+
+    // See if executor was used for callback.
+    assertThat(fakeExecutor.command).isNotNull();
+    // Now we can run the callback.
+    fakeExecutor.command.run();
+
+    // Check that the listener was notified of discovery start.
+    verify(discoveryListener).onDiscoveryStarted(serviceType);
+  }
+
   @Test
   public void discoverServices_invokesListener() {
     // First register for service discovery.
@@ -237,10 +256,25 @@ public final class ShadowNsdManagerTest {
 
     // Now try to register same listener again.
     assertThrows(
-        UnsupportedOperationException.class,
+        IllegalArgumentException.class,
         () ->
             nsdManager.discoverServices(
                 serviceType, NsdManager.PROTOCOL_DNS_SD, discoveryListener));
+  }
+
+  @Config(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  @Test
+  public void discoverServices_withDiscoveryRequest_sameListener_throwsException() {
+    // First register for service discovery.
+    String serviceType = "foo.bar";
+
+    DiscoveryRequest discoveryRequest = new DiscoveryRequest.Builder(serviceType).build();
+    nsdManager.discoverServices(discoveryRequest, fakeExecutor, discoveryListener);
+
+    // Now try to register same listener again.
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> nsdManager.discoverServices(discoveryRequest, fakeExecutor, discoveryListener));
   }
 
   @Test
@@ -249,6 +283,28 @@ public final class ShadowNsdManagerTest {
     String serviceType = "foo.bar";
 
     nsdManager.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, discoveryListener);
+
+    // Discovery started but nothing discovered yet.
+    verify(discoveryListener).onDiscoveryStarted(serviceType);
+    verify(discoveryListener, never()).onServiceFound(any());
+
+    // Now try to fetch the same listener.
+    DiscoveryListener listener = shadowNsdManager.getDiscoveryListeners(serviceType).get(0);
+    // Perform fake discovery callback.
+    listener.onServiceFound(createTestServiceInfo());
+    verify(discoveryListener).onServiceFound(any());
+  }
+
+  @Config(minSdk = VERSION_CODES.VANILLA_ICE_CREAM)
+  @Test
+  public void getDiscoveryListeners_withDiscoveryRequest_getsCorrectListener() {
+    // First register for service discovery.
+    String serviceType = "foo.bar";
+
+    DiscoveryRequest discoveryRequest = new DiscoveryRequest.Builder(serviceType).build();
+    nsdManager.discoverServices(discoveryRequest, fakeExecutor, discoveryListener);
+    // run the callback.
+    fakeExecutor.command.run();
 
     // Discovery started but nothing discovered yet.
     verify(discoveryListener).onDiscoveryStarted(serviceType);
@@ -290,8 +346,7 @@ public final class ShadowNsdManagerTest {
   @Test
   public void stopServiceDiscovery_withUnregisteredListener_throwsException() {
     assertThrows(
-        UnsupportedOperationException.class,
-        () -> nsdManager.stopServiceDiscovery(discoveryListener));
+        IllegalArgumentException.class, () -> nsdManager.stopServiceDiscovery(discoveryListener));
 
     // Check that the shadow made no callbacks.
     verify(discoveryListener, never()).onDiscoveryStopped(any());
@@ -331,6 +386,104 @@ public final class ShadowNsdManagerTest {
     shadowNsdManager.removeResolveListener(resolveListener);
     assertThat(shadowNsdManager.getResolveListeners(serviceInfo)).isEmpty();
     assertThat(shadowNsdManager.getResolveListenerServiceInfo(resolveListener)).isNull();
+  }
+
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  @Test
+  public void registerServiceInfoCallback_savesCallback() {
+    ServiceInfoCallback serviceInfoCallback = mock(ServiceInfoCallback.class);
+    // First register for service resolution.
+    NsdServiceInfo serviceInfo = createTestServiceInfo();
+    nsdManager.registerServiceInfoCallback(serviceInfo, fakeExecutor, serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo))
+        .containsExactly(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback))
+        .isEqualTo(serviceInfo);
+  }
+
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  @Test
+  public void registerServiceInfoCallback_withRegisteredCallback_throwsException() {
+    ServiceInfoCallback serviceInfoCallback = mock(ServiceInfoCallback.class);
+    // First register for service resolution.
+    NsdServiceInfo serviceInfo = createTestServiceInfo();
+    nsdManager.registerServiceInfoCallback(serviceInfo, fakeExecutor, serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo))
+        .containsExactly(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback))
+        .isEqualTo(serviceInfo);
+  }
+
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  @Test
+  public void removeServiceInfoCallback_removesCallback() {
+    ServiceInfoCallback serviceInfoCallback = mock(ServiceInfoCallback.class);
+    // First register for service resolution.
+    NsdServiceInfo serviceInfo = createTestServiceInfo();
+    nsdManager.registerServiceInfoCallback(serviceInfo, fakeExecutor, serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo))
+        .containsExactly(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback))
+        .isEqualTo(serviceInfo);
+    // Now remove the listener.
+    shadowNsdManager.removeServiceInfoCallback(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo)).isEmpty();
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback)).isNull();
+  }
+
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  @Test
+  public void removeServiceInfoCallback_unregisteredCallback_removesCallback() {
+    ServiceInfoCallback serviceInfoCallback = mock(ServiceInfoCallback.class);
+    // First register for service resolution.
+    NsdServiceInfo serviceInfo = createTestServiceInfo();
+    nsdManager.registerServiceInfoCallback(serviceInfo, fakeExecutor, serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo))
+        .containsExactly(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback))
+        .isEqualTo(serviceInfo);
+    // Now remove the listener.
+    shadowNsdManager.unregisterServiceInfoCallback(serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo)).isEmpty();
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback)).isNull();
+  }
+
+  @Config(minSdk = VERSION_CODES.UPSIDE_DOWN_CAKE)
+  @Test
+  public void reset_clearsAll() {
+    NsdServiceInfo serviceInfo = createTestServiceInfo();
+    nsdManager.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, registrationListener);
+    assertThat(shadowNsdManager.getRegisteredServiceInfo(registrationListener))
+        .isEqualTo(serviceInfo);
+    assertThat(shadowNsdManager.getRegistrationListener(serviceInfo))
+        .isEqualTo(registrationListener);
+
+    nsdManager.discoverServices(
+        serviceInfo.getServiceType(), NsdManager.PROTOCOL_DNS_SD, discoveryListener);
+    assertThat(shadowNsdManager.getDiscoveryListenerServiceType(discoveryListener))
+        .isEqualTo(serviceInfo.getServiceType());
+    assertThat(shadowNsdManager.getDiscoveryListeners(serviceInfo.getServiceType()))
+        .containsExactly(discoveryListener);
+
+    nsdManager.resolveService(serviceInfo, resolveListener);
+    assertThat(shadowNsdManager.getResolveListenerServiceInfo(resolveListener))
+        .isEqualTo(serviceInfo);
+    assertThat(shadowNsdManager.getResolveListeners(serviceInfo)).containsExactly(resolveListener);
+
+    ServiceInfoCallback serviceInfoCallback = mock(ServiceInfoCallback.class);
+    nsdManager.registerServiceInfoCallback(serviceInfo, fakeExecutor, serviceInfoCallback);
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback))
+        .isEqualTo(serviceInfo);
+
+    ShadowNsdManager.reset();
+
+    assertThat(shadowNsdManager.getRegisteredServiceInfo(registrationListener)).isNull();
+    assertThat(shadowNsdManager.getDiscoveryListenerServiceType(discoveryListener)).isNull();
+    assertThat(shadowNsdManager.getDiscoveryListeners(serviceInfo.getServiceType())).isNull();
+    assertThat(shadowNsdManager.getResolveListenerServiceInfo(resolveListener)).isNull();
+    assertThat(shadowNsdManager.getResolveListeners(serviceInfo)).isNull();
+    assertThat(shadowNsdManager.getServiceInfoCallbacks(serviceInfo)).isNull();
+    assertThat(shadowNsdManager.getServiceInfoCallbackServiceInfo(serviceInfoCallback)).isNull();
   }
 
   public static class FakeExecutor implements Executor {

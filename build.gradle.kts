@@ -2,14 +2,6 @@ import groovy.util.Node
 import org.gradle.plugins.ide.idea.model.IdeaModel
 import org.robolectric.gradle.ShadowsPlugin.ShadowsPluginExtension
 
-// https://github.com/gradle/gradle/issues/21267
-val axtCoreVersion by project.extra { libs.versions.androidx.test.core.get() }
-val axtJunitVersion by project.extra { libs.versions.androidx.test.ext.junit.get() }
-val axtMonitorVersion by project.extra { libs.versions.androidx.test.monitor.get() }
-val axtRunnerVersion by project.extra { libs.versions.androidx.test.runner.get() }
-val axtTruthVersion by project.extra { libs.versions.androidx.test.ext.truth.get() }
-val espressoVersion by project.extra { libs.versions.androidx.test.espresso.get() }
-
 // For use of external initialization scripts...
 val allSdks by project.extra(AndroidSdk.ALL_SDKS)
 val configAnnotationProcessing by project.extra(emptyList<Project>())
@@ -17,6 +9,10 @@ val configAnnotationProcessing by project.extra(emptyList<Project>())
 val thisVersion: String by project
 
 plugins {
+  // Define versions for plugins used in subprojects. 'apply false' is used to load the plugin
+  // into the root classpath without applying it to the root project, which ensures
+  // consistent versioning and compatibility across subprojects.
+  alias(libs.plugins.android.application) apply false
   alias(libs.plugins.android.library) apply false
   alias(libs.plugins.detekt) apply false
   alias(libs.plugins.error.prone)
@@ -224,3 +220,7 @@ val prefetchDependencies by
       } // End allprojects
     } // End doLast
   } // End task registration
+
+// The following line sets the CodeQL GitHub Action to use JDK 21:
+// languageVersion = JavaLanguageVersion.of(21)
+// See https://github.com/github/codeql-action/issues/1855

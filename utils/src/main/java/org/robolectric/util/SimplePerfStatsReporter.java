@@ -1,6 +1,5 @@
 package org.robolectric.util;
 
-import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -9,7 +8,6 @@ import java.util.Map.Entry;
 import java.util.Objects;
 import java.util.TreeMap;
 import javax.annotation.Nonnull;
-import org.robolectric.AndroidMetadata;
 import org.robolectric.pluginapi.perf.Metadata;
 import org.robolectric.pluginapi.perf.Metric;
 import org.robolectric.pluginapi.perf.PerfStatsReporter;
@@ -24,17 +22,12 @@ public class SimplePerfStatsReporter implements PerfStatsReporter {
     perfStatsData.add(new Data(metadata, metrics));
   }
 
-  public void register() {
-    Runtime.getRuntime().addShutdownHook(new Thread(this::finalReport));
-  }
-
+  @Override
   @SuppressWarnings("AndroidJdkLibsChecker)")
   public synchronized void finalReport() {
     Map<MetricKey, MetricValue> mergedMetrics = new TreeMap<>();
     for (Data perfStatsData : perfStatsData) {
-      AndroidMetadata metadata = perfStatsData.metadata.get(AndroidMetadata.class);
-      Map<String, String> deviceBootProperties = metadata.getDeviceBootProperties();
-      int sdkInt = Integer.parseInt(deviceBootProperties.get("ro.build.version.sdk"));
+      int sdkInt = perfStatsData.metadata.getSdk();
 
       for (Metric metric : perfStatsData.metrics) {
         MetricKey key = new MetricKey(metric.getName(), metric.isSuccess(), sdkInt);
@@ -47,23 +40,25 @@ public class SimplePerfStatsReporter implements PerfStatsReporter {
       }
     }
 
-    System.out.println("Name\tSDK\tResources\tSuccess\tCount\tMin ms\tMax ms\tAvg ms\tTotal ms");
+    AsciiTable table = new AsciiTable();
+    table.addRow("Name", "SDK", "Success", "Count", "Min ms", "Max ms", "Avg ms", "Total ms");
+
     for (Entry<MetricKey, MetricValue> entry : mergedMetrics.entrySet()) {
       MetricKey key = entry.getKey();
+
       MetricValue value = entry.getValue();
 
-      System.out.println(
-          MessageFormat.format(
-              "{0}\t{1}\t{2}\t{3}\t{4}\t{5}\t{6}\t{7}",
-              key.name,
-              key.sdkLevel,
-              key.success,
-              value.count,
-              (int) (value.minNs / 1000000),
-              (int) (value.maxNs / 1000000),
-              (int) (value.elapsedNs / 1000000 / value.count),
-              (int) (value.elapsedNs / 1000000)));
+      table.addRow(
+          key.name,
+          key.sdkLevel,
+          key.success,
+          value.count,
+          (int) (value.minNs / 1000000),
+          (int) (value.maxNs / 1000000),
+          (int) (value.elapsedNs / 1000000 / value.count),
+          (int) (value.elapsedNs / 1000000));
     }
+    table.print();
   }
 
   private static class Data {

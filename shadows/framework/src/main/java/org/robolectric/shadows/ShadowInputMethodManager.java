@@ -1,6 +1,6 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.LOLLIPOP_MR1;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.P;
@@ -8,6 +8,8 @@ import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
 import android.os.Bundle;
@@ -28,12 +30,8 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.Resetter;
 import org.robolectric.util.reflector.Accessor;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
 import org.robolectric.util.reflector.Static;
-import org.robolectric.versioning.AndroidVersions.Baklava;
-import org.robolectric.versioning.AndroidVersions.U;
-import org.robolectric.versioning.AndroidVersions.V;
 
 /** Shadow for InputMethodManager. */
 @Implements(InputMethodManager.class)
@@ -83,7 +81,7 @@ public class ShadowInputMethodManager {
     return showSoftInput(view, flags, resultReceiver);
   }
 
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
   protected boolean showSoftInput(
       View view,
       @ClassName("android.view.inputmethod.ImeTracker$Token") Object statsToken,
@@ -93,14 +91,13 @@ public class ShadowInputMethodManager {
     return showSoftInput(view, flags, resultReceiver, reason);
   }
 
-  @Implementation(minSdk = S, maxSdk = V.SDK_INT)
+  @Implementation(minSdk = S, maxSdk = VANILLA_ICE_CREAM)
   protected boolean hideSoftInputFromWindow(
       IBinder windowToken, int flags, ResultReceiver resultReceiver, int ignoredReason) {
     return hideSoftInputFromWindow(windowToken, flags, resultReceiver);
   }
 
-  @Implementation(minSdk = Baklava.SDK_INT)
-  
+  @Implementation(minSdk = BAKLAVA)
   protected boolean hideSoftInputFromWindow(
       IBinder windowToken,
       int flags,
@@ -247,17 +244,6 @@ public class ShadowInputMethodManager {
   @Implementation
   protected void displayCompletions(View view, CompletionInfo[] completions) {}
 
-  @Implementation(maxSdk = LOLLIPOP_MR1)
-  protected static InputMethodManager peekInstance() {
-    // Android has a bug pre M where peekInstance was dereferenced without a null check:-
-    // https://github.com/aosp-mirror/platform_frameworks_base/commit/a046faaf38ad818e6b5e981a39fd7394cf7cee03
-    // So for earlier versions, just call through directly to getInstance()
-    if (RuntimeEnvironment.getApiLevel() <= LOLLIPOP_MR1) {
-      return InputMethodManager.getInstance();
-    }
-    return reflector(InputMethodManagerReflector.class).peekInstance();
-  }
-
   @Implementation(minSdk = N)
   protected boolean startInputInner(
       int startInputReason,
@@ -298,15 +284,6 @@ public class ShadowInputMethodManager {
 
   @ForType(InputMethodManager.class)
   interface InputMethodManagerReflector {
-
-    @Static
-    @Direct
-    InputMethodManager peekInstance();
-
-    @Static
-    @Accessor("mInstance")
-    void setMInstance(InputMethodManager instance);
-
     @Static
     @Accessor("sInstance")
     void setInstance(InputMethodManager instance);

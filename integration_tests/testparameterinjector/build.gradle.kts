@@ -18,12 +18,19 @@ android {
     targetSdk = 35
     unitTests.isIncludeAndroidResources = true
   }
+
+  androidComponents {
+    beforeVariants(selector().all()) { variantBuilder ->
+      // testparameterinjector does not support AndroidTest.
+      variantBuilder.enableAndroidTest = false
+    }
+  }
 }
 
 dependencies {
   // Testing dependencies
   testImplementation(project(":robolectric"))
-  testImplementation("com.google.testparameterinjector:test-parameter-injector:1.18@jar")
+  testImplementation("com.google.testparameterinjector:test-parameter-injector:1.21@jar")
   testImplementation(libs.findbugs.jsr305)
   testImplementation(libs.junit4)
   testImplementation(libs.truth)

@@ -1,6 +1,7 @@
 package org.robolectric.shadows;
 
 import static android.media.AudioTrack.ERROR_DEAD_OBJECT;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.O_MR1;
@@ -9,9 +10,15 @@ import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
+import static org.robolectric.RuntimeEnvironment.getApiLevel;
 import static org.robolectric.shadow.api.Shadow.directlyOn;
+import static org.robolectric.util.reflector.Reflector.reflector;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.annotation.RequiresApi;
 import android.media.AudioAttributes;
@@ -41,7 +48,7 @@ import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.annotation.Resetter;
-import org.robolectric.versioning.AndroidVersions.U;
+import org.robolectric.util.reflector.ForType;
 
 /**
  * Implementation of a couple methods in {@link AudioTrack}. Only a couple methods are supported,
@@ -135,13 +142,21 @@ public class ShadowAudioTrack {
     requireNonNull(attr);
     checkArgument(!isPcm(format.getEncoding()));
 
+    if (getApiLevel() <= BAKLAVA) {
     directSupportedFormats.put(
         new AudioFormatInfo(
             format.getEncoding(),
             format.getSampleRate(),
-            format.getChannelMask(),
-            format.getChannelIndexMask()),
+            format.getChannelMasks()),
         new AudioAttributesInfo(attr.getContentType(), attr.getUsage(), attr.getFlags()));
+    } else {
+      directSupportedFormats.put(
+          new AudioFormatInfo(
+              format.getEncoding(),
+              format.getSampleRate(),
+              reflector(AudioFormatReflector.class, format).getChannelMasks()),
+          new AudioAttributesInfo(attr.getContentType(), attr.getUsage(), attr.getFlags()));
+    }
   }
 
   /**
@@ -195,7 +210,7 @@ public class ShadowAudioTrack {
     return 8;
   }
 
-  @Implementation(minSdk = Q)
+  @Implementation(minSdk = Q, maxSdk = BAKLAVA)
   protected static boolean native_is_direct_output_supported(
       int encoding,
       int sampleRate,
@@ -206,6 +221,19 @@ public class ShadowAudioTrack {
       int flags) {
     return directSupportedFormats.containsEntry(
         new AudioFormatInfo(encoding, sampleRate, channelMask, channelIndexMask),
+        new AudioAttributesInfo(contentType, usage, flags));
+  }
+
+  @Implementation(minSdk = POST_BAKLAVA)
+  protected static boolean native_is_direct_output_supported(
+      int encoding,
+      int sampleRate,
+      Object /* AudioFormat$ChannelMasks"*/ channelMasks,
+      int contentType,
+      int usage,
+      int flags) {
+    return directSupportedFormats.containsEntry(
+        new AudioFormatInfo(encoding, sampleRate, channelMasks),
         new AudioAttributesInfo(contentType, usage, flags));
   }
 
@@ -332,7 +360,7 @@ public class ShadowAudioTrack {
     return AudioTrack.SUCCESS;
   }
 
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE, maxSdk = BAKLAVA)
   protected int native_setup(
       Object /*WeakReference<AudioTrack>*/ audioTrack,
       Object /*AudioAttributes*/ attributes,
@@ -355,6 +383,42 @@ public class ShadowAudioTrack {
     }
     setBufferSizeInFrames(buffSizeInBytes);
     return AudioTrack.SUCCESS;
+  }
+
+  /** Shadow for native_setup. */
+  @Implementation(minSdk = CINNAMON_BUN)
+  protected int native_setup(
+      Object /*WeakReference<AudioTrack>*/ audioTrack,
+      Object /*AudioAttributes*/ attributes,
+      int[] sampleRate,
+      Object /* AudioFormat$ChannelMasks */ channelMasks,
+      int audioFormat,
+      int buffSizeInBytes,
+      int mode,
+      int[] sessionId,
+      @Nonnull Parcel attributionSource,
+      long nativeAudioTrack,
+      boolean offload,
+      int encapsulationMode,
+      Object tunerConfiguration,
+      @Nonnull String opPackageName,
+      @Nonnull String codecProvenance) {
+    return native_setup(
+        audioTrack,
+        attributes,
+        sampleRate,
+        0 /* channelMask - unused */,
+        0 /* channelIndexMask - unused */,
+        audioFormat,
+        buffSizeInBytes,
+        mode,
+        sessionId,
+        attributionSource,
+        nativeAudioTrack,
+        offload,
+        encapsulationMode,
+        tunerConfiguration,
+        opPackageName);
   }
 
   /**
@@ -600,14 +664,22 @@ public class ShadowAudioTrack {
   private static class AudioFormatInfo {
     private final int encoding;
     private final int sampleRate;
+    // only used on <= Baklava
     private final int channelMask;
     private final int channelIndexMask;
+    // only used on > Baklava
+    private Object channelMasks = null;
 
     public AudioFormatInfo(int encoding, int sampleRate, int channelMask, int channelIndexMask) {
       this.encoding = encoding;
       this.sampleRate = sampleRate;
       this.channelMask = channelMask;
       this.channelIndexMask = channelIndexMask;
+    }
+
+    public AudioFormatInfo(int encoding, int sampleRate, Object channelMasks) {
+      this(encoding, sampleRate, 0, 0);
+      this.channelMasks = channelMasks;
     }
 
     @Override
@@ -623,16 +695,13 @@ public class ShadowAudioTrack {
       return encoding == other.encoding
           && sampleRate == other.sampleRate
           && channelMask == other.channelMask
-          && channelIndexMask == other.channelIndexMask;
+          && channelIndexMask == other.channelIndexMask
+          && Objects.equals(channelMasks, other.channelMasks);
     }
 
     @Override
     public int hashCode() {
-      int result = encoding;
-      result = 31 * result + sampleRate;
-      result = 31 * result + channelMask;
-      result = 31 * result + channelIndexMask;
-      return result;
+      return Objects.hash(encoding, sampleRate, channelMask, channelIndexMask, channelMasks);
     }
   }
 
@@ -689,5 +758,11 @@ public class ShadowAudioTrack {
     public void callListener() {
       handler.post(() -> listener.onRoutingChanged(audioTrack));
     }
+  }
+
+  @ForType(AudioFormat.class)
+  interface AudioFormatReflector {
+
+    Object getChannelMasks();
   }
 }

@@ -18,6 +18,7 @@ package {
         "//test/robolectric-extensions:__subpackages__",
         "//frameworks/base/packages/SettingsLib:__subpackages__",
         "//packages/apps/Settings/tests/robotests:__subpackages__",
+        "//frameworks/opt/wear/robolectric:__subpackages__",
     ],
     default_applicable_licenses: ["external_robolectric_license"],
 }
@@ -60,6 +61,7 @@ java_library {
 // build.prop file created by module type defined in soong/robolectric.go
 robolectric_build_props {
     name: "robolectric_build_props",
+    visibility: ["//visibility:private"],
 }
 
 java_genrule {
@@ -145,6 +147,7 @@ java_library {
             "private_api_stubs",
             "sdk",
             "win_sdk",
+            "layoutlib",
         ],
         dest: "android-all-robolectric.jar",
     },
@@ -175,11 +178,11 @@ java_library_host {
         "Robolectric_utils_reflector",
         "Robolectric_nativeruntime",
         "TestParameterInjector",
-        "asm-9.6",
+        "ow2-asm",
         "junit",
-        "asm-tree-9.6",
+        "ow2-asm-tree",
         "guava",
-        "asm-commons-9.6",
+        "ow2-asm-commons",
         "bouncycastle-unbundled",
         "conscrypt-unbundled",
         "robolectric-sqlite4java-0.282",
@@ -187,11 +190,6 @@ java_library_host {
         "hamcrest-library",
         "robolectric-host-androidx-test-runner",
         "robolectric-host-org_apache_http_legacy", //TODO: remove
-    ],
-
-    java_resource_dirs: [
-        "shadows/framework/src/main/resources",
-        "src/main/resources",
     ],
 }
 
@@ -217,10 +215,13 @@ java_host_for_device {
         "//cts/tests/location:__pkg__",
         "//external/android_onboarding/java/com/android/onboarding/contracts/testing:__pkg__",
         "//external/android_onboarding/java/com/android/onboarding/testing:__pkg__",
+        "//external/deqp/android/package",
+        "//external/jetpack-camera-app:__subpackages__",
         "//external/mobile-data-download/javatests:__pkg__",
         "//frameworks/base/packages/CredentialManager/wear/robotests:__pkg__",
         "//frameworks/base/packages/SettingsLib/DataStore/tests:__pkg__",
         "//frameworks/base/packages/SettingsLib/Ipc:__pkg__",
+        "//frameworks/base/packages/SettingsLib/Metadata/tests:__pkg__",
         "//frameworks/base/packages/SettingsLib/Spa/screenshot/robotests:__pkg__",
         "//frameworks/base/packages/SettingsLib/SpaPrivileged/tests/robotests:__pkg__",
         "//frameworks/base/packages/SettingsLib/tests/robotests:__pkg__",
@@ -233,9 +234,11 @@ java_host_for_device {
         "//frameworks/libs/systemui/iconloaderlib/tests:__pkg__",
         "//frameworks/libs/systemui/tracinglib/robolectric:__pkg__",
         "//frameworks/opt/car/setupwizard/library/main/tests/robotests:__pkg__",
+        "//frameworks/opt/displayoffload/libs/ambient/robotests:__pkg__",
         "//frameworks/opt/localepicker/tests:__pkg__",
         "//frameworks/opt/net/wifi/libs/WifiTrackerLib/tests:__pkg__",
         "//frameworks/opt/net/wifi/libs/WifiTrackerLib/tests:__pkg__",
+        "//frameworks/opt/wear/robolectric:__pkg__",
         "//frameworks/opt/wear/robotests:__pkg__",
         "//frameworks/opt/wear/signaldetector/robotests:__pkg__",
         "//packages/apps/Car/Cluster/DirectRenderingCluster/tests/robotests:__pkg__",
@@ -250,8 +253,9 @@ java_host_for_device {
         "//packages/apps/CertInstaller/robotests:__pkg__",
         "//packages/apps/EmergencyInfo/tests/robolectric:__pkg__",
         "//packages/apps/KeyChain/robotests:__pkg__",
-        "//packages/apps/Launcher3/tests:__pkg__",
+        "//packages/apps/Launcher3/tests:__subpackages__",
         "//packages/apps/Launcher3/modules/widgetpicker/tests:__pkg__",
+        "//packages/apps/PersonalContext/tests/multivalent:__pkg__",
         "//packages/apps/QuickAccessWallet/tests/robolectric:__pkg__",
         "//packages/apps/Settings/tests/robotests:__pkg__",
         "//packages/apps/StorageManager/robotests:__pkg__",
@@ -265,11 +269,16 @@ java_host_for_device {
         "//packages/modules/Bluetooth/service:__pkg__",
         "//packages/modules/DeviceLock/DeviceLockController/tests/robolectric:__pkg__",
         "//packages/modules/DeviceLock/tests/unittests:__pkg__",
+        "//packages/modules/HealthFitness/apk/tests:__pkg__",
+        "//packages/providers/MediaProvider/signature/tests:__pkg__",
         "//packages/services/Car/tests/CarLibTests:__pkg__",
+        "//packages/services/Iwlan:__pkg__",
         "//packages/services/Mms/tests/robotests:__pkg__",
+        "//packages/services/Telephony/tests/robotests:__pkg__",
         "//platform_testing/libraries/runner:__pkg__",
         "//platform_testing/robolab/roboStandaloneProj/tests:__pkg__",
         "//prebuilts/sdk/current/aaos-libs:__pkg__",
+        "//prebuilts/sdk/current/androidx/m2repository/androidx:__subpackages__",
     ],
 }
 

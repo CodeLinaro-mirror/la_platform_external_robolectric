@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.O;
@@ -42,14 +43,18 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.Assert;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.annotation.Config;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
 import org.robolectric.shadow.api.Shadow;
 
 @RunWith(AndroidJUnit4.class)
 public class ShadowAudioManagerTest {
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
+
   private static final float FAULT_TOLERANCE = 0.00001f;
   private final AudioManager.OnAudioFocusChangeListener listener = focusChange -> {};
   private final LocalOnModeChangedListener modeChangedListener = new LocalOnModeChangedListener();
@@ -161,6 +166,14 @@ public class ShadowAudioManagerTest {
   }
 
   @Test
+  @Config(minSdk = P)
+  public void getStreamMinVolume_shouldReturnMinVolume() throws Exception {
+    for (int stream : ShadowAudioManager.ALL_STREAMS) {
+      assertThat(audioManager.getStreamMinVolume(stream)).isEqualTo(0);
+    }
+  }
+
+  @Test
   public void getStreamMaxVolume_shouldReturnMaxVolume() throws Exception {
     for (int stream : ShadowAudioManager.ALL_STREAMS) {
       switch (stream) {
@@ -205,6 +218,16 @@ public class ShadowAudioManagerTest {
       if (vol > ShadowAudioManager.DEFAULT_MAX_VOLUME) {
         vol = 1;
       }
+    }
+  }
+
+  @Test
+  @Config(minSdk = P)
+  public void setStreamMinVolume_shouldSetMinVolumeForAllStreams() {
+    final int newMinVol = 5;
+    shadowOf(audioManager).setStreamMinVolume(newMinVol);
+    for (int stream : ShadowAudioManager.ALL_STREAMS) {
+      assertThat(audioManager.getStreamMinVolume(stream)).isEqualTo(newMinVol);
     }
   }
 
@@ -281,9 +304,9 @@ public class ShadowAudioManagerTest {
   @Test
   @Config(minSdk = P)
   public void getStreamVolumeDb_minVolume_returnsNegativeInf() {
+    int minVolume = shadowOf(audioManager).getStreamMinVolume(AudioManager.STREAM_MUSIC);
     float volumeDb =
-        audioManager.getStreamVolumeDb(
-            AudioManager.STREAM_MUSIC, ShadowAudioManager.MIN_VOLUME, /* deviceType= */ 0);
+        audioManager.getStreamVolumeDb(AudioManager.STREAM_MUSIC, minVolume, /* deviceType= */ 0);
 
     assertThat(volumeDb).isNegativeInfinity();
   }
@@ -292,7 +315,7 @@ public class ShadowAudioManagerTest {
   @Config(minSdk = P)
   public void getStreamVolumeDb_mediumVolumes_returnsDecrementingNegativeValues() {
     int maxVolume = ShadowAudioManager.MAX_VOLUME_MUSIC_DTMF;
-    int minVolume = ShadowAudioManager.MIN_VOLUME;
+    int minVolume = shadowOf(audioManager).getStreamMinVolume(AudioManager.STREAM_MUSIC);
     float lastVolumeDb =
         audioManager.getStreamVolumeDb(AudioManager.STREAM_MUSIC, maxVolume, /* deviceType= */ 0);
 
@@ -1389,7 +1412,9 @@ public class ShadowAudioManagerTest {
   }
 
   @Test
-  @Config(minSdk = TIRAMISU)
+  // TODO(brettchabot): Add a variant for POST_BAKALVA that uses new AudioFormat.Build channel mask
+  // API
+  @Config(minSdk = TIRAMISU, maxSdk = BAKLAVA)
   public void getDirectPlaybackSupport_withSetDirectPlaybackSupport_returnsOffloadSupported() {
     AudioFormat audioFormat =
         new AudioFormat.Builder()
@@ -1546,53 +1571,41 @@ public class ShadowAudioManagerTest {
   @Test
   @Config(minSdk = O)
   public void audioManager_activityContextEnabled_applicationInstanceIsNotSameAsActivityInstance() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
-    try {
-      AudioManager applicationAudioManager = appContext.getSystemService(AudioManager.class);
-      Activity activity = Robolectric.setupActivity(Activity.class);
-      AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
-      assertThat(applicationAudioManager).isNotSameInstanceAs(activityAudioManager);
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
-    }
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
+
+    AudioManager applicationAudioManager = appContext.getSystemService(AudioManager.class);
+    Activity activity = Robolectric.setupActivity(Activity.class);
+    AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
+    assertThat(applicationAudioManager).isNotSameInstanceAs(activityAudioManager);
   }
 
   @Test
   @Config(minSdk = O)
   public void audioManager_activityContextEnabled_activityInstanceIsSameAsActivityInstance() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
-    try {
-      Activity activity = Robolectric.setupActivity(Activity.class);
-      AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
-      AudioManager anotherActivityAudioManager = activity.getSystemService(AudioManager.class);
-      assertThat(anotherActivityAudioManager).isSameInstanceAs(activityAudioManager);
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
-    }
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
+
+    Activity activity = Robolectric.setupActivity(Activity.class);
+    AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
+    AudioManager anotherActivityAudioManager = activity.getSystemService(AudioManager.class);
+    assertThat(anotherActivityAudioManager).isSameInstanceAs(activityAudioManager);
   }
 
   @Test
   @Config(minSdk = O)
   public void audioManager_activityContextEnabled_differentInstancesChangesAffectEachOther() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
-    try {
-      AudioManager applicationAudioManager = appContext.getSystemService(AudioManager.class);
-      Activity activity = Robolectric.setupActivity(Activity.class);
-      AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
 
-      activityAudioManager.setMode(AudioManager.MODE_RINGTONE);
-      assertThat(activityAudioManager.getMode()).isEqualTo(AudioManager.MODE_RINGTONE);
-      assertThat(applicationAudioManager.getMode()).isEqualTo(AudioManager.MODE_RINGTONE);
+    AudioManager applicationAudioManager = appContext.getSystemService(AudioManager.class);
+    Activity activity = Robolectric.setupActivity(Activity.class);
+    AudioManager activityAudioManager = activity.getSystemService(AudioManager.class);
 
-      applicationAudioManager.setMode(AudioManager.MODE_NORMAL);
-      assertThat(activityAudioManager.getMode()).isEqualTo(AudioManager.MODE_NORMAL);
-      assertThat(applicationAudioManager.getMode()).isEqualTo(AudioManager.MODE_NORMAL);
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
-    }
+    activityAudioManager.setMode(AudioManager.MODE_RINGTONE);
+    assertThat(activityAudioManager.getMode()).isEqualTo(AudioManager.MODE_RINGTONE);
+    assertThat(applicationAudioManager.getMode()).isEqualTo(AudioManager.MODE_RINGTONE);
+
+    applicationAudioManager.setMode(AudioManager.MODE_NORMAL);
+    assertThat(activityAudioManager.getMode()).isEqualTo(AudioManager.MODE_NORMAL);
+    assertThat(applicationAudioManager.getMode()).isEqualTo(AudioManager.MODE_NORMAL);
   }
 
   @Test

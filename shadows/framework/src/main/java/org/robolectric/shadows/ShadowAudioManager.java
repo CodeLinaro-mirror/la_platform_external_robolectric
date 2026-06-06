@@ -9,6 +9,7 @@ import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
 import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static org.robolectric.RuntimeEnvironment.getApiLevel;
 import static org.robolectric.util.ReflectionHelpers.ClassParameter.from;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
@@ -27,7 +28,6 @@ import android.media.PlayerBase;
 import android.media.audiopolicy.AudioPolicy;
 import android.os.Build.VERSION_CODES;
 import android.os.Handler;
-import android.os.Parcel;
 import android.view.KeyEvent;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -40,7 +40,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import javax.annotation.Nonnull;
-import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.ClassName;
 import org.robolectric.annotation.HiddenApi;
 import org.robolectric.annotation.Implementation;
@@ -58,7 +57,6 @@ public class ShadowAudioManager {
 
   public static final int MAX_VOLUME_MUSIC_DTMF = 15;
   public static final int DEFAULT_MAX_VOLUME = 7;
-  public static final int MIN_VOLUME = 0;
   public static final int DEFAULT_VOLUME = 7;
   public static final int INVALID_VOLUME = 0;
   public static final int FLAG_NO_ACTION = 0;
@@ -75,6 +73,7 @@ public class ShadowAudioManager {
           AudioManager.STREAM_ACCESSIBILITY);
 
   private static final int INVALID_PATCH_HANDLE = -1;
+  private static final int DEFAULT_MIN_VOLUME = 0;
   private static final float MAX_VOLUME_DB = 0;
   private static final float MIN_VOLUME_DB = -100;
 
@@ -122,10 +121,18 @@ public class ShadowAudioManager {
 
   public ShadowAudioManager() {
     for (int stream : ALL_STREAMS) {
-      streamStatus.put(stream, new AudioStream(DEFAULT_VOLUME, DEFAULT_MAX_VOLUME, FLAG_NO_ACTION));
+      streamStatus.put(
+          stream,
+          new AudioStream(DEFAULT_MIN_VOLUME, DEFAULT_VOLUME, DEFAULT_MAX_VOLUME, FLAG_NO_ACTION));
     }
     streamStatus.get(AudioManager.STREAM_MUSIC).setMaxVolume(MAX_VOLUME_MUSIC_DTMF);
     streamStatus.get(AudioManager.STREAM_DTMF).setMaxVolume(MAX_VOLUME_MUSIC_DTMF);
+  }
+
+  @Implementation(minSdk = P)
+  protected int getStreamMinVolume(int streamType) {
+    AudioStream stream = streamStatus.get(streamType);
+    return (stream != null) ? stream.getMinVolume() : INVALID_VOLUME;
   }
 
   @Implementation
@@ -146,13 +153,16 @@ public class ShadowAudioManager {
     if (stream == null) {
       return INVALID_VOLUME;
     }
-    if (index < MIN_VOLUME || index > stream.getMaxVolume()) {
+
+    int minVol = stream.getMinVolume();
+    int maxVol = stream.getMaxVolume();
+    if (index < minVol || index > maxVol) {
       throw new IllegalArgumentException("Invalid stream volume index " + index);
     }
-    if (index == MIN_VOLUME) {
+    if (index == minVol) {
       return Float.NEGATIVE_INFINITY;
     }
-    float interpolation = (index - MIN_VOLUME) / (float) (stream.getMaxVolume() - MIN_VOLUME);
+    float interpolation = (index - minVol) / (float) (stream.getMaxVolume() - minVol);
     return MIN_VOLUME_DB + interpolation * (MAX_VOLUME_DB - MIN_VOLUME_DB);
   }
 
@@ -232,7 +242,7 @@ public class ShadowAudioManager {
     }
     int previousMode = ShadowAudioManager.mode;
     ShadowAudioManager.mode = mode;
-    if (RuntimeEnvironment.getApiLevel() >= S && mode != previousMode) {
+    if (getApiLevel() >= S && mode != previousMode) {
       dispatchModeChangedListeners(mode);
     }
   }
@@ -277,6 +287,11 @@ public class ShadowAudioManager {
     Object newModeDispatcherStub(AudioManager audioManager);
 
     void dispatchAudioModeChanged(int newMode);
+  }
+
+  @RequiresApi(P)
+  public void setStreamMinVolume(int streamMinVolume) {
+    streamStatus.forEach((key, value) -> value.setMinVolume(streamMinVolume));
   }
 
   public void setStreamMaxVolume(int streamMaxVolume) {
@@ -815,10 +830,9 @@ public class ShadowAudioManager {
   @RequiresApi(VERSION_CODES.O)
   public void setActivePlaybackConfigurationsFor(
       List<AudioAttributes> audioAttributes, boolean notifyCallbackListeners) {
-    if (RuntimeEnvironment.getApiLevel() < O) {
+    if (getApiLevel() < O) {
       throw new UnsupportedOperationException(
-          "setActivePlaybackConfigurationsFor is not supported on API "
-              + RuntimeEnvironment.getApiLevel());
+          "setActivePlaybackConfigurationsFor is not supported on API " + getApiLevel());
     }
     activePlaybackConfigurations = new ArrayList<>(audioAttributes.size());
     for (AudioAttributes audioAttribute : audioAttributes) {
@@ -835,7 +849,7 @@ public class ShadowAudioManager {
   protected AudioPlaybackConfiguration createAudioPlaybackConfiguration(
       AudioAttributes audioAttributes) {
     // use reflection to call package private APIs
-    if (RuntimeEnvironment.getApiLevel() >= S) {
+    if (getApiLevel() >= S) {
       PlayerBase.PlayerIdCard playerIdCard =
           ReflectionHelpers.callConstructor(
               PlayerBase.PlayerIdCard.class,
@@ -941,22 +955,21 @@ public class ShadowAudioManager {
    */
   public AudioRecordingConfiguration createActiveRecordingConfiguration(
       int sessionId, int audioSource, String clientPackageName) {
-    Parcel p = Parcel.obtain();
-    p.writeInt(sessionId); // mSessionId
-    p.writeInt(audioSource); // mClientSource
-    writeMono16BitAudioFormatToParcel(p); // mClientFormat
-    writeMono16BitAudioFormatToParcel(p); // mDeviceFormat
-    p.writeInt(INVALID_PATCH_HANDLE); // mPatchHandle
-    p.writeString(clientPackageName); // mClientPackageName
-    p.writeInt(0); // mClientUid
-
-    p.setDataPosition(0);
-
-    AudioRecordingConfiguration configuration =
-        AudioRecordingConfiguration.CREATOR.createFromParcel(p);
-    p.recycle();
-
-    return configuration;
+    AudioFormat audioFormat = createMono16BitAudioFormat();
+    if (getApiLevel() <= O) {
+      return reflector(AudioRecordingConfigurationReflector.class)
+          .createO(sessionId, audioSource, audioFormat, audioFormat, INVALID_PATCH_HANDLE);
+    } else {
+      return reflector(AudioRecordingConfigurationReflector.class)
+          .create(
+              0,
+              sessionId,
+              audioSource,
+              audioFormat,
+              audioFormat,
+              INVALID_PATCH_HANDLE,
+              clientPackageName);
+    }
   }
 
   /**
@@ -1060,15 +1073,12 @@ public class ShadowAudioManager {
     return Integer.toString(System.identityHashCode(audioPolicy));
   }
 
-  private static void writeMono16BitAudioFormatToParcel(Parcel p) {
-    p.writeInt(
-        AudioFormat.AUDIO_FORMAT_HAS_PROPERTY_ENCODING
-            + AudioFormat.AUDIO_FORMAT_HAS_PROPERTY_SAMPLE_RATE
-            + AudioFormat.AUDIO_FORMAT_HAS_PROPERTY_CHANNEL_MASK); // mPropertySetMask
-    p.writeInt(AudioFormat.ENCODING_PCM_16BIT); // mEncoding
-    p.writeInt(16000); // mSampleRate
-    p.writeInt(AudioFormat.CHANNEL_OUT_MONO); // mChannelMask
-    p.writeInt(0); // mChannelIndexMask
+  private static AudioFormat createMono16BitAudioFormat() {
+    return new AudioFormat.Builder()
+        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+        .setSampleRate(16000)
+        .build();
   }
 
   /**
@@ -1117,17 +1127,23 @@ public class ShadowAudioManager {
   }
 
   private static class AudioStream {
+    private int minVolume;
     private int currentVolume;
     private int maxVolume;
     private int flag;
 
-    public AudioStream(int currVol, int maxVol, int flag) {
-      if (MIN_VOLUME > maxVol) {
+    AudioStream(int minVol, int currVol, int maxVol, int flag) {
+      if (minVol > maxVol) {
         throw new IllegalArgumentException("Min volume is higher than max volume.");
       }
+      setMinVolume(minVol);
       setCurrentVolume(currVol);
       setMaxVolume(maxVol);
       setFlag(flag);
+    }
+
+    int getMinVolume() {
+      return minVolume;
     }
 
     public int getCurrentVolume() {
@@ -1142,11 +1158,15 @@ public class ShadowAudioManager {
       return flag;
     }
 
+    void setMinVolume(int vol) {
+      minVolume = vol;
+    }
+
     public void setCurrentVolume(int vol) {
       if (vol > maxVolume) {
         vol = maxVolume;
-      } else if (vol < MIN_VOLUME) {
-        vol = MIN_VOLUME;
+      } else if (vol < minVolume) {
+        vol = minVolume;
       }
       currentVolume = vol;
     }
@@ -1158,5 +1178,22 @@ public class ShadowAudioManager {
     public void setFlag(int flag) {
       this.flag = flag;
     }
+  }
+
+  @ForType(AudioRecordingConfiguration.class)
+  private interface AudioRecordingConfigurationReflector {
+    @Constructor
+    AudioRecordingConfiguration create(
+        int uid,
+        int session,
+        int source,
+        AudioFormat clientFormat,
+        AudioFormat devFormat,
+        int patchHandle,
+        String packageName);
+
+    @Constructor
+    AudioRecordingConfiguration createO(
+        int session, int source, AudioFormat clientFormat, AudioFormat devFormat, int patchHandle);
   }
 }

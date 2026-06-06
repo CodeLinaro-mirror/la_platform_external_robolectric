@@ -1,6 +1,14 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.N_MR1;
+import static android.os.Build.VERSION_CODES.O;
+import static android.os.Build.VERSION_CODES.Q;
+import static android.os.Build.VERSION_CODES.S;
+import static android.os.Build.VERSION_CODES.TIRAMISU;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 import static org.robolectric.util.reflector.Reflector.reflector;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.graphics.FrameInfo;
 import android.os.Build.VERSION_CODES;
@@ -17,15 +25,8 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.shadow.api.Shadow;
-import org.robolectric.shadows.ShadowDisplayEventReceiver.DisplayEventReceiverReflector;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.ReflectionHelpers.ClassParameter;
-import org.robolectric.versioning.AndroidVersions.NMR1;
-import org.robolectric.versioning.AndroidVersions.O;
-import org.robolectric.versioning.AndroidVersions.Q;
-import org.robolectric.versioning.AndroidVersions.S;
-import org.robolectric.versioning.AndroidVersions.T;
-import org.robolectric.versioning.AndroidVersions.U;
 
 /**
  * A {@link Choreographer} shadow for {@link LooperMode.Mode#PAUSED}.
@@ -42,26 +43,33 @@ import org.robolectric.versioning.AndroidVersions.U;
 public class ShadowPausedChoreographer extends ShadowChoreographer {
 
   // keep track of all active Choreographers so they can be selectively reset
-  private static final Set<Choreographer> activeChoreographers = new CopyOnWriteArraySet<>();
+  protected static final Set<Choreographer> activeChoreographers = new CopyOnWriteArraySet<>();
 
   @RealObject private Choreographer realChoreographer;
 
-  @Implementation(maxSdk = NMR1.SDK_INT)
+  @Implementation(maxSdk = N_MR1)
   protected void __constructor__(Looper looper) {
     reflector(ChoreographerReflector.class, realChoreographer).__constructor__(looper);
     activeChoreographers.add(realChoreographer);
   }
 
-  @Implementation(minSdk = O.SDK_INT, maxSdk = T.SDK_INT)
+  @Implementation(minSdk = O, maxSdk = TIRAMISU)
   protected void __constructor__(Looper looper, int vsyncSource) {
     reflector(ChoreographerReflector.class, realChoreographer).__constructor__(looper, vsyncSource);
     activeChoreographers.add(realChoreographer);
   }
 
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE, maxSdk = BAKLAVA)
   protected void __constructor__(Looper looper, int vsyncSource, long layerHandle) {
     reflector(ChoreographerReflector.class, realChoreographer)
         .__constructor__(looper, vsyncSource, layerHandle);
+    activeChoreographers.add(realChoreographer);
+  }
+  
+  @Implementation(minSdk = POST_BAKLAVA)
+  protected void __constructor__(Looper looper, long layerHandle) {
+    reflector(ChoreographerReflector.class, realChoreographer)
+        .__constructor__(looper, layerHandle);
     activeChoreographers.add(realChoreographer);
   }
 
@@ -92,7 +100,7 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
     ChoreographerReflector choreographerReflector =
         reflector(ChoreographerReflector.class, realChoreographer);
     choreographerReflector.setLastFrameTimeNanos(Long.MIN_VALUE);
-    if (RuntimeEnvironment.getApiLevel() >= S.SDK_INT) {
+    if (RuntimeEnvironment.getApiLevel() >= S) {
       choreographerReflector.setLastFrameIntervalNanos(0);
     }
     choreographerReflector.setFrameScheduled(false);
@@ -102,7 +110,7 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
     }
     choreographerReflector.setCallbackPool(null);
     choreographerReflector.setCallbacksRunning(false);
-    if (RuntimeEnvironment.getApiLevel() >= U.SDK_INT) {
+    if (RuntimeEnvironment.getApiLevel() >= UPSIDE_DOWN_CAKE) {
       ReflectionHelpers.callInstanceMethod(
           choreographerReflector.getFrameData(),
           "update",
@@ -110,13 +118,21 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
           ClassParameter.from(int.class, 0));
     }
 
-    if (RuntimeEnvironment.getApiLevel() >= Q.SDK_INT) {
+    if (RuntimeEnvironment.getApiLevel() >= Q) {
       Arrays.fill(((FrameInfo) choreographerReflector.getFrameInfo()).frameInfo, 0);
     }
     DisplayEventReceiver receiver =
         reflector(ChoreographerReflector.class, realObject).getReceiver();
-    ShadowDisplayEventReceiver shadowReceiver = Shadow.extract(receiver);
-    shadowReceiver.resetState();
+    if (receiver != null) {
+      ShadowDisplayEventReceiver shadowReceiver = Shadow.extract(receiver);
+      shadowReceiver.resetState();
+    }
+
+    if (RuntimeEnvironment.getApiLevel() >= POST_BAKLAVA &&
+        choreographerReflector.isNoMoreResyncFlagEnabled()) {
+      ReflectionHelpers.callInstanceMethod(
+          choreographerReflector.getAnimationTime(), "reset");
+    }
   }
 
   /**
@@ -126,8 +142,6 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
    */
   @VisibleForTesting
   boolean isInitialized() {
-    DisplayEventReceiver receiver =
-        reflector(ChoreographerReflector.class, realObject).getReceiver();
-    return reflector(DisplayEventReceiverReflector.class, receiver).getReceiverPtr() != 0;
+    return activeChoreographers.contains(realChoreographer);
   }
 }

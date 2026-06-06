@@ -1,10 +1,17 @@
 package org.robolectric.nativeruntime;
 
+import static android.os.Build.VERSION_CODES.O;
+import static android.os.Build.VERSION_CODES.P;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static com.google.common.base.StandardSystemProperty.OS_ARCH;
 import static com.google.common.base.StandardSystemProperty.OS_NAME;
 
 import android.database.CursorWindow;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Build.VERSION;
+import android.text.Hyphenator;
 import com.google.auto.service.AutoService;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Splitter;
@@ -24,9 +31,11 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Enumeration;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,9 +49,9 @@ import org.robolectric.util.Logger;
 import org.robolectric.util.OsUtil;
 import org.robolectric.util.PerfStatsCollector;
 import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.TempDirectory;
 import org.robolectric.util.inject.Injector;
-import org.robolectric.versioning.AndroidVersions;
 
 /** Loads the Robolectric native runtime. */
 @AutoService(NativeRuntimeLoader.class)
@@ -54,16 +63,36 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
       new AtomicReference<>();
 
   protected static final String METHOD_BINDING_FORMAT = "$$robo$$${method}$nativeBinding";
+  private static final String HYPHEN_DATA_DIR = "hyphen-data";
+
+  // These system properties are used to configure JNI registration for RNG (libandroid_runtime)
+  // when it is being loaded. They are also used by Paparazzi, which loads a different version of
+  // libandroid_runtime that is packaged in Android Studio's LayoutLib. To ensure that RNG does not
+  // inadvertently override the LayoutLib configuration, these properties are saved before RNG is
+  // loaded and restored afterwards.
+  private static final ImmutableList<String> PROPERTIES_TO_RESTORE =
+      ImmutableList.of(
+          "use_base_native_hostruntime", // Whether to use base HostRuntime or LayoutlibLoader.
+          "core_native_classes", // Classes in base/core/jni to register.
+          "graphics_native_classes", // Classes in libs/hwui/jni to register.
+          "method_binding_format" // Format for method binding. Used to support shadows in RNG.
+          );
 
   // Core classes for which native methods are to be registered for Android V and above.
   protected static final ImmutableList<String> CORE_CLASS_NATIVES =
       ImmutableList.copyOf(
           new String[] {
             "android.animation.PropertyValuesHolder",
+            "android.content.res.ApkAssets",
+            "android.content.res.AssetManager",
+            "android.content.res.StringBlock",
+            "android.content.res.XmlBlock",
             "android.database.CursorWindow",
             "android.database.sqlite.SQLiteConnection",
             "android.database.sqlite.SQLiteRawStatement",
             "android.media.ImageReader",
+            "android.os.SystemProperties",
+            "android.text.Hyphenator",
             "android.view.Surface",
             "com.android.internal.util.VirtualRefBasePtr",
             "libcore.util.NativeAllocationRegistry",
@@ -75,6 +104,7 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
           new String[] {
             "android.graphics.Bitmap",
             "android.graphics.BitmapFactory",
+            "android.graphics.BitmapRegionDecoder",
             "android.graphics.ByteBufferStreamAdaptor",
             "android.graphics.Camera",
             "android.graphics.Canvas",
@@ -193,23 +223,43 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
               "loadNativeRuntime",
               () -> {
                 extractDirectory = new TempDirectory("nativeruntime");
-                if (AndroidVersions.CURRENT.getSdkInt() >= AndroidVersions.O.SDK_INT) {
+                if (VERSION.SDK_INT >= O) {
                   // Only copy fonts if graphics is supported, not just SQLite.
                   maybeCopyFonts(extractDirectory);
+                  maybeCopyHyphenData(extractDirectory);
                 }
+                Map<String, String> originalProperties = new HashMap<>();
                 maybeCopyIcuData(extractDirectory);
                 maybeCopyExtraResources(extractDirectory);
                 if (isAndroidVOrGreater()) {
+                  originalProperties = saveSystemProperties();
+                  System.setProperty("use_base_native_hostruntime", "true");
                   System.setProperty(
                       "core_native_classes", String.join(",", getCoreClassNatives()));
                   System.setProperty(
                       "graphics_native_classes", String.join(",", getGraphicsNatives()));
                   System.setProperty("method_binding_format", METHOD_BINDING_FORMAT);
                 }
-                loadLibrary(extractDirectory);
+                try {
+                  loadLibrary(extractDirectory);
+                } finally {
+                  restoreSystemProperties(originalProperties);
+                }
+                String hyphenDataDir =
+                    extractDirectory
+                        .getBasePath()
+                        .resolve(HYPHEN_DATA_DIR)
+                        .toFile()
+                        .getAbsolutePath();
                 if (isAndroidVOrGreater()) {
                   invokeDeferredStaticInitializers();
+                  setNativeSystemProperty("ro.hyphen.data.dir", hyphenDataDir);
                   Typeface.loadPreinstalledSystemFontMap();
+                } else {
+                  System.setProperty("hyphen.data.dir", hyphenDataDir);
+                }
+                if (VERSION.SDK_INT >= P) {
+                  Hyphenator.init();
                 }
               });
     } catch (IOException e) {
@@ -243,7 +293,7 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
   private void maybeCopyIcuData(TempDirectory tempDirectory) throws IOException {
     URL icuDatUrl;
     try {
-      if (AndroidVersions.CURRENT.getSdkInt() <= AndroidVersions.U.SDK_INT) {
+      if (Build.VERSION.SDK_INT <= UPSIDE_DOWN_CAKE) {
         icuDatUrl = Resources.getResource("icu/icudt68l.dat");
       } else {
         List<String> resources = getResourcesInAndroidAll("icu/icudt");
@@ -259,7 +309,7 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
     }
     Path icuPath = tempDirectory.create("icu");
     Path icuDatPath;
-    if (AndroidVersions.CURRENT.getSdkInt() <= AndroidVersions.U.SDK_INT) {
+    if (VERSION.SDK_INT <= UPSIDE_DOWN_CAKE) {
       icuDatPath = icuPath.resolve("icudt68l.dat");
     } else {
       List<String> parts = Splitter.on('/').splitToList(icuDatUrl.toString());
@@ -314,10 +364,51 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
     }
   }
 
+  /**
+   * Attempts to copy the hyphen data to a temporary directory. This is only relevant for native
+   * graphics.
+   */
+  private void maybeCopyHyphenData(TempDirectory tempDirectory) throws IOException {
+    URI hyphenDataUri;
+    try {
+      hyphenDataUri = Resources.getResource(HYPHEN_DATA_DIR + "/").toURI();
+    } catch (IllegalArgumentException | URISyntaxException e) {
+      Logger.info("Could not load hyphen data files: " + e.getMessage());
+      return;
+    }
+
+    FileSystem zipfs = null;
+
+    if ("jar".equals(hyphenDataUri.getScheme())) {
+      zipfs = FileSystems.newFileSystem(hyphenDataUri, ImmutableMap.of("create", "true"));
+    }
+
+    Path hyphenDataInputPath = Paths.get(hyphenDataUri);
+    tempDirectory.create(HYPHEN_DATA_DIR);
+
+    try (Stream<Path> pathStream = java.nio.file.Files.walk(hyphenDataInputPath)) {
+      Iterator<Path> fileIterator = pathStream.iterator();
+      while (fileIterator.hasNext()) {
+        Path path = fileIterator.next();
+        // Avoid copying parent directory.
+        if (Objects.equals(path.getFileName().toString(), HYPHEN_DATA_DIR)) {
+          continue;
+        }
+        String hyphenDataPath = HYPHEN_DATA_DIR + "/" + path.getFileName();
+        URL resource = Resources.getResource(hyphenDataPath);
+        Path outputPath = tempDirectory.getBasePath().resolve(hyphenDataPath);
+        Resources.asByteSource(resource).copyTo(Files.asByteSink(outputPath.toFile()));
+      }
+    }
+    if (zipfs != null) {
+      zipfs.close();
+    }
+  }
+
   private void loadLibrary(TempDirectory tempDirectory) throws IOException {
     Path libraryPath = tempDirectory.getBasePath().resolve(libraryName());
     URL libraryResource = Resources.getResource(nativeLibraryPath());
-    Logger.info("Loading android native library from: " + libraryResource);
+    Logger.info("Loading android native library from: %s", libraryResource);
     Resources.asByteSource(libraryResource).copyTo(Files.asByteSink(libraryPath.toFile()));
     System.load(libraryPath.toAbsolutePath().toString());
   }
@@ -385,6 +476,39 @@ public class DefaultNativeRuntimeLoader implements NativeRuntimeLoader {
   }
 
   private static boolean isAndroidVOrGreater() {
-    return AndroidVersions.CURRENT.getSdkInt() >= AndroidVersions.V.SDK_INT;
+    return VERSION.SDK_INT >= VANILLA_ICE_CREAM;
+  }
+
+  private Map<String, String> saveSystemProperties() {
+    Map<String, String> originalProperties = new HashMap<>();
+    for (String property : PROPERTIES_TO_RESTORE) {
+      originalProperties.put(property, System.getProperty(property));
+    }
+    return originalProperties;
+  }
+
+  private void restoreSystemProperties(Map<String, String> originalProperties) {
+    for (Map.Entry<String, String> entry : originalProperties.entrySet()) {
+      if (entry.getValue() == null) {
+        System.clearProperty(entry.getKey());
+      } else {
+        System.setProperty(entry.getKey(), entry.getValue());
+      }
+    }
+  }
+
+  /**
+   * Sets a system property in native code. This is required to communicate certain pieces of
+   * configuration data to native code, such as the hyphenation data directory for Android V+.
+   */
+  protected static void setNativeSystemProperty(String key, String value) {
+    String nativeSetMethodName =
+        Shadow.directNativeMethodName("android.os.SystemProperties", "native_set");
+    ReflectionHelpers.callStaticMethod(
+        Shadow.class.getClassLoader(),
+        "android.os.SystemProperties",
+        nativeSetMethodName,
+        ClassParameter.from(String.class, key),
+        ClassParameter.from(String.class, value));
   }
 }

@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -28,6 +29,7 @@ import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.ContextMenu;
 import android.view.HapticFeedbackConstants;
+import android.view.InflateException;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -47,6 +49,7 @@ import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.lang.reflect.InvocationTargetException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,6 +57,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nonnull;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.R;
@@ -63,11 +67,13 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.annotation.GraphicsMode.Mode;
 import org.robolectric.annotation.ResourcesMode;
-import org.robolectric.util.TestRunnable;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
 
 @RunWith(AndroidJUnit4.class)
 @GraphicsMode(Mode.LEGACY)
 public class ShadowViewTest {
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
+
   private View view;
   private List<String> transcript;
   private Application context;
@@ -293,13 +299,12 @@ public class ShadowViewTest {
   @Test
   public void shouldPostActionsToTheMessageQueue() {
     shadowMainLooper().pause();
-
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     assertThat(view.post(runnable)).isTrue();
-    assertFalse(runnable.wasRun);
-
+    assertThat(wasRun.get()).isFalse();
     shadowMainLooper().idle();
-    assertTrue(runnable.wasRun);
+    assertThat(wasRun.get()).isTrue();
   }
 
   @Test
@@ -320,23 +325,25 @@ public class ShadowViewTest {
   public void shouldPostActionsToTheMessageQueueWithDelay() {
     shadowMainLooper().pause();
 
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     view.postDelayed(runnable, 1);
-    assertFalse(runnable.wasRun);
+    assertThat(wasRun.get()).isFalse();
 
     shadowMainLooper().idleFor(Duration.ofMillis(1));
-    assertTrue(runnable.wasRun);
+    assertThat(wasRun.get()).isTrue();
   }
 
   @Test
   public void shouldRemovePostedCallbacksFromMessageQueue() {
-    TestRunnable runnable = new TestRunnable();
+    AtomicBoolean wasRun = new AtomicBoolean(false);
+    Runnable runnable = () -> wasRun.set(true);
     assertThat(view.postDelayed(runnable, 1)).isTrue();
 
     assertThat(view.removeCallbacks(runnable)).isTrue();
 
     shadowMainLooper().idleFor(Duration.ofMillis(1));
-    assertThat(runnable.wasRun).isFalse();
+    assertThat(wasRun.get()).isFalse();
   }
 
   @Test
@@ -422,13 +429,10 @@ public class ShadowViewTest {
   @Test
   public void scrollTo_shouldStoreTheScrolledCoordinates() {
     // This test depends on broken scrolling behavior.
-    System.setProperty("robolectric.useRealScrolling", "false");
-    try {
-      view.scrollTo(1, 2);
-      assertThat(shadowOf(view).scrollToCoordinates).isEqualTo(new Point(1, 2));
-    } finally {
-      System.clearProperty("robolectric.useRealScrolling");
-    }
+    setSystemPropertyRule.set("robolectric.useRealScrolling", "false");
+
+    view.scrollTo(1, 2);
+    assertThat(shadowOf(view).scrollToCoordinates).isEqualTo(new Point(1, 2));
   }
 
   @Test
@@ -442,17 +446,14 @@ public class ShadowViewTest {
   @Test
   public void scrollBy_shouldStoreTheScrolledCoordinates() {
     // This test depends on broken scrolling behavior.
-    System.setProperty("robolectric.useRealScrolling", "false");
-    try {
-      view.scrollTo(4, 5);
-      view.scrollBy(10, 20);
-      assertThat(shadowOf(view).scrollToCoordinates).isEqualTo(new Point(14, 25));
+    setSystemPropertyRule.set("robolectric.useRealScrolling", "false");
 
-      assertThat(view.getScrollX()).isEqualTo(14);
-      assertThat(view.getScrollY()).isEqualTo(25);
-    } finally {
-      System.clearProperty("robolectric.useRealScrolling");
-    }
+    view.scrollTo(4, 5);
+    view.scrollBy(10, 20);
+    assertThat(shadowOf(view).scrollToCoordinates).isEqualTo(new Point(14, 25));
+
+    assertThat(view.getScrollX()).isEqualTo(14);
+    assertThat(view.getScrollY()).isEqualTo(25);
   }
 
   @Test
@@ -1129,6 +1130,23 @@ public class ShadowViewTest {
     View view = LayoutInflater.from(context).inflate(R.layout.edit_text, null, false);
 
     assertThat(shadowOf(view).getSourceLayoutResId()).isEqualTo(R.layout.edit_text);
+  }
+
+  @Test
+  public void testWithThemeError() {
+    Context context = ApplicationProvider.getApplicationContext();
+    InflateException e =
+        assertThrows(
+            InflateException.class,
+            () -> LayoutInflater.from(context).inflate(R.layout.missing_theme_reference, null));
+
+    InvocationTargetException innerCause = (InvocationTargetException) e.getCause().getCause();
+
+    Throwable suppressed = innerCause.getTargetException().getSuppressed()[0];
+    assertThat(suppressed).isInstanceOf(ShadowView.TypedArrayException.class);
+    assertThat(suppressed)
+        .hasMessageThat()
+        .contains("Failed to resolve attribute org.robolectric:attr/colorReference");
   }
 
   public static class MyActivity extends Activity {

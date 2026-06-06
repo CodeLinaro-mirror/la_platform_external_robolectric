@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
 import android.annotation.RequiresApi;
@@ -15,13 +16,12 @@ import java.util.Queue;
 import java.util.concurrent.Executor;
 import javax.annotation.Nonnull;
 import org.robolectric.annotation.ClassName;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
 import org.robolectric.util.reflector.Accessor;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
-import org.robolectric.versioning.AndroidVersions.V;
 
 /**
  * Robolectric shadow for SpeechRecognizerImpl.
@@ -47,7 +47,7 @@ import org.robolectric.versioning.AndroidVersions.V;
 @Implements(
     className = ShadowSpeechRecognizerImpl.CLASS_NAME,
     isInAndroidSdk = false,
-    minSdk = V.SDK_INT)
+    minSdk = VANILLA_ICE_CREAM)
 public class ShadowSpeechRecognizerImpl extends ShadowSpeechRecognizer {
   protected static final String CLASS_NAME = "android.speech.SpeechRecognizerImpl";
 
@@ -63,7 +63,7 @@ public class ShadowSpeechRecognizerImpl extends ShadowSpeechRecognizer {
     return super.getState();
   }
 
-  @Implementation
+  @Filter
   @Override
   protected void destroy() {
     super.destroy();
@@ -100,9 +100,6 @@ public class ShadowSpeechRecognizerImpl extends ShadowSpeechRecognizer {
   /** Reflector interface for {@link android.speech.SpeechRecognizerImpl}'s internals. */
   @ForType(className = CLASS_NAME)
   interface SpeechRecognizerImplReflector extends ShadowSpeechRecognizerDirectAccessors {
-    @Direct
-    @Override
-    void destroy();
 
     @Accessor("mService")
     @Override

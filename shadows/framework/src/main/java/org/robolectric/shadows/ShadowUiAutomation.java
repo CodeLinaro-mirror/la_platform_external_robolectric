@@ -25,13 +25,16 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.os.IBinder;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.InputEvent;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.Surface;
 import android.view.View;
 import android.view.ViewRootImpl;
 import android.view.WindowManager;
@@ -63,6 +66,8 @@ public class ShadowUiAutomation {
       IS_FOCUSABLE.and(hasLayoutFlag(FLAG_NOT_TOUCH_MODAL).negate());
   private static final Predicate<Root> WATCH_TOUCH_OUTSIDE =
       IS_TOUCH_MODAL.negate().and(hasLayoutFlag(FLAG_WATCH_OUTSIDE_TOUCH));
+  private static final Predicate<Root> IS_VISIBLE =
+      root -> root.getRootView().getWidth() > 0 && root.getRootView().getHeight() > 0;
 
   /**
    * Sets the animation scale, see {@link UiAutomation#setAnimationScale(float)}. Provides backwards
@@ -122,6 +127,18 @@ public class ShadowUiAutomation {
   @Implementation
   protected void throwIfNotConnectedLocked() {}
 
+  /**
+   * Real Android will via a series of IPCs that eventually obtain an image from SurfaceFlinger.
+   *
+   * <p>Since Robolectric doesn't run any of those backend services, this shadow simulates the
+   * result by capturing an image from each active Window listed in WindowManager, and stiches them
+   * together into a resuting image.
+   *
+   * <p>Also unlike real Android, this method can be called from on and outside the main Looper
+   * thread.
+   *
+   * @return a Bitmap of the display
+   */
   @Implementation
   protected Bitmap takeScreenshot() throws Exception {
     if (!ShadowView.useRealGraphics()) {
@@ -131,38 +148,69 @@ public class ShadowUiAutomation {
     FutureTask<Bitmap> screenshotTask =
         new FutureTask<>(
             () -> {
+              List<Root> visibleRoots =
+                  getViewRoots().reverse().stream().filter(IS_VISIBLE).collect(toList());
               Point displaySize = new Point();
               ShadowDisplay.getDefaultDisplay().getRealSize(displaySize);
               Bitmap screenshot =
                   Bitmap.createBitmap(displaySize.x, displaySize.y, Bitmap.Config.ARGB_8888);
+
+              if (visibleRoots.isEmpty()) {
+                // short circuit, nothing to do
+                return screenshot;
+              } else if (visibleRoots.size() == 1
+                  && visibleRoots.getFirst().getRootView().getWidth() == displaySize.x
+                  && visibleRoots.getFirst().getRootView().getHeight() == displaySize.y) {
+                // optimized path - there is only a single full screen window. Just draw into
+                // screenshot and return
+                drawIntoBitmap(screenshot, visibleRoots.getFirst());
+                return screenshot;
+              }
+
+              // multiple windows, draw them independently
               Canvas screenshotCanvas = new Canvas(screenshot);
               Paint paint = new Paint();
-              long drawingTime = SystemClock.uptimeMillis();
-              for (Root root : getViewRoots().reverse()) {
-                View rootView = root.getRootView();
-                if (ShadowView.useRealViewAnimations()) {
-                  ((ShadowView) Shadow.extract(rootView)).setDrawingTime(drawingTime);
-                }
-                if (rootView.getWidth() <= 0 || rootView.getHeight() <= 0) {
-                  continue;
-                }
+              for (Root root : visibleRoots) {
                 Bitmap window =
                     Bitmap.createBitmap(
-                        rootView.getWidth(), rootView.getHeight(), Bitmap.Config.ARGB_8888);
-                if (HardwareRenderingScreenshot.canTakeScreenshot(rootView)) {
-                  HardwareRenderingScreenshot.takeScreenshot(rootView, window);
-                } else {
-                  Canvas windowCanvas = new Canvas(window);
-                  rootView.draw(windowCanvas);
-                }
+                        root.getRootView().getWidth(),
+                        root.getRootView().getHeight(),
+                        Bitmap.Config.ARGB_8888);
+                drawIntoBitmap(window, root);
                 screenshotCanvas.drawBitmap(
                     window, root.locationOnScreen.x, root.locationOnScreen.y, paint);
+                window.recycle();
               }
               return screenshot;
             });
 
     ShadowInstrumentation.runOnMainSyncNoIdle(screenshotTask);
     return screenshotTask.get();
+  }
+
+  private static void drawIntoBitmap(Bitmap bitmap, Root root) {
+    View rootView = root.getRootView();
+    if (ShadowView.useRealViewAnimations()) {
+      ((ShadowView) Shadow.extract(rootView)).setDrawingTime(SystemClock.uptimeMillis());
+    }
+    if (ShadowView.areRealDrawTraversalsEnabled()) {
+      Surface surface = root.impl.mSurface;
+      ShadowPixelCopy.captureImageFromSurface(surface, bitmap, getBoundsInSurface(rootView));
+    } else if (HardwareRenderingScreenshot.canTakeScreenshot(rootView)) {
+      HardwareRenderingScreenshot.takeScreenshot(rootView, bitmap);
+    } else {
+      Canvas windowCanvas = new Canvas(bitmap);
+      rootView.draw(windowCanvas);
+    }
+  }
+
+  private static Rect getBoundsInSurface(View view) {
+    int[] locationInSurface = new int[2];
+    view.getLocationInSurface(locationInSurface);
+
+    int x = locationInSurface[0];
+    int y = locationInSurface[1];
+    return new Rect(x, y, x + view.getWidth(), y + view.getHeight());
   }
 
   /**
@@ -201,18 +249,33 @@ public class ShadowUiAutomation {
       Root root = touchableRoots.get(i);
       if (i == touchableRoots.size() - 1 || root.isTouchModal() || root.isTouchInside(event)) {
         event.offsetLocation(-root.locationOnScreen.x, -root.locationOnScreen.y);
-        root.getRootView().dispatchTouchEvent(event);
+        if (shouldDispatchGenericMotionEvent(event)) {
+          root.getRootView().dispatchGenericMotionEvent(event);
+        } else {
+          root.getRootView().dispatchTouchEvent(event);
+        }
         event.offsetLocation(root.locationOnScreen.x, root.locationOnScreen.y);
         break;
       } else if (event.getActionMasked() == MotionEvent.ACTION_DOWN && root.watchTouchOutside()) {
         MotionEvent outsideEvent = MotionEvent.obtain(event);
         outsideEvent.setAction(MotionEvent.ACTION_OUTSIDE);
         outsideEvent.offsetLocation(-root.locationOnScreen.x, -root.locationOnScreen.y);
-        root.getRootView().dispatchTouchEvent(outsideEvent);
+        if (shouldDispatchGenericMotionEvent(outsideEvent)) {
+          root.getRootView().dispatchGenericMotionEvent(outsideEvent);
+        } else {
+          root.getRootView().dispatchTouchEvent(outsideEvent);
+        }
         outsideEvent.recycle();
       }
     }
     return true;
+  }
+
+  // Mouse scroll events should be dispatched through dispatchGenericMotionEvent instead of the
+  // default dispatchTouchEvent.
+  private static boolean shouldDispatchGenericMotionEvent(MotionEvent event) {
+    return event.isFromSource(InputDevice.SOURCE_MOUSE)
+        && event.getActionMasked() == MotionEvent.ACTION_SCROLL;
   }
 
   private static boolean injectKeyEvent(KeyEvent event) {

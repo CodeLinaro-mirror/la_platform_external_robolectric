@@ -19,6 +19,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.location.Criteria;
 import android.location.GnssAntennaInfo;
+import android.location.GnssCapabilities;
 import android.location.GnssMeasurementsEvent;
 import android.location.GnssStatus;
 import android.location.GpsStatus;
@@ -40,7 +41,6 @@ import android.os.WorkSource;
 import android.provider.Settings.Secure;
 import android.text.TextUtils;
 import android.util.Log;
-import com.android.internal.annotations.GuardedBy;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
 import java.lang.reflect.Constructor;
@@ -57,6 +57,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import javax.annotation.concurrent.GuardedBy;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.ClassName;
 import org.robolectric.annotation.Implementation;
@@ -313,6 +314,8 @@ public class ShadowLocationManager {
   private int gnssYearOfHardware;
 
   private int gnssBatchSize;
+
+  private GnssCapabilities gnssCapabilities;
 
   public ShadowLocationManager() {
     // create default providers
@@ -960,6 +963,9 @@ public class ShadowLocationManager {
       boolean wakeOnFifoFull,
       @ClassName("android.location.BatchedLocationCallback") Object callback,
       Handler handler) {
+    if (handler == null) {
+      handler = new Handler();
+    }
     getOrCreateProviderEntry(GPS_PROVIDER)
         .setLegacyBatchedListener(
             callback, new HandlerExecutor(handler), gnssBatchSize, wakeOnFifoFull);
@@ -1126,6 +1132,21 @@ public class ShadowLocationManager {
     for (GnssStatusCallbackTransport transport : transports) {
       transport.onStopped();
     }
+  }
+
+  /**
+   * Allows to set the {@link GnssCapabilities} returned by {@link
+   * LocationManager#getGnssCapabilities()}.
+   */
+  @RequiresApi(VERSION_CODES.R)
+  public void setGnssCapabilities(@Nullable GnssCapabilities gnssCapabilities) {
+    this.gnssCapabilities = gnssCapabilities;
+  }
+
+  @Implementation(minSdk = VERSION_CODES.R)
+  @Nullable
+  protected GnssCapabilities getGnssCapabilities() {
+    return gnssCapabilities;
   }
 
   @Implementation(minSdk = VERSION_CODES.N)

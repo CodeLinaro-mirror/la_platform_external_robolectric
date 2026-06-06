@@ -20,6 +20,7 @@ import org.robolectric.annotation.processing.generator.Generator;
 import org.robolectric.annotation.processing.generator.JavadocJsonGenerator;
 import org.robolectric.annotation.processing.generator.ServiceLoaderGenerator;
 import org.robolectric.annotation.processing.generator.ShadowProviderGenerator;
+import org.robolectric.annotation.processing.validator.FilterValidator;
 import org.robolectric.annotation.processing.validator.ImplementationValidator;
 import org.robolectric.annotation.processing.validator.ImplementsValidator;
 import org.robolectric.annotation.processing.validator.ImplementsValidator.SdkCheckMode;
@@ -27,6 +28,7 @@ import org.robolectric.annotation.processing.validator.RealObjectValidator;
 import org.robolectric.annotation.processing.validator.ResetterValidator;
 import org.robolectric.annotation.processing.validator.SdkStore;
 import org.robolectric.annotation.processing.validator.Validator;
+import org.robolectric.versioning.VersionCalculator.SdkInfo;
 
 /** Annotation processor entry point for Robolectric annotations. */
 @SupportedOptions({
@@ -44,8 +46,6 @@ public class RobolectricProcessor extends AbstractProcessor {
   private static final String SDKS_FILE = "org.robolectric.annotation.processing.sdks";
   private static final String DISABLE_INDEVELOPMENT =
       "org.robolectric.annotation.processing.disableInDevelopment";
-  private static final String ALLOW_LOOSE_SIGNATURES =
-      "org.robolectric.annotation.processing.allowLooseSignatures";
 
   /** required for Android Development. */
   private static final String VALIDATE_COMPILE_SDKS =
@@ -68,8 +68,7 @@ public class RobolectricProcessor extends AbstractProcessor {
   private boolean validateCompiledSdk;
   private boolean allowInDev;
   private String overrideSdkLocation;
-  private int overrideSdkInt;
-  private boolean allowLooseSignatures;
+  private SdkInfo overrideSdkInfo;
 
   /** Default constructor. */
   public RobolectricProcessor() {}
@@ -83,14 +82,14 @@ public class RobolectricProcessor extends AbstractProcessor {
    */
   @VisibleForTesting
   public RobolectricProcessor(Map<String, String> options) {
-    this(options, null, -1);
+    this(options, null, null);
   }
 
   public RobolectricProcessor(
-      Map<String, String> options, String overrideSdkLocation, int overrideSdkInt) {
+      Map<String, String> options, String overrideSdkLocation, SdkInfo overrideSdkInfo) {
     processOptions(options);
     this.overrideSdkLocation = overrideSdkLocation;
-    this.overrideSdkInt = overrideSdkInt;
+    this.overrideSdkInfo = overrideSdkInfo;
   }
 
   @Override
@@ -100,12 +99,12 @@ public class RobolectricProcessor extends AbstractProcessor {
     modelBuilder = new RobolectricModel.Builder(environment);
 
     SdkStore sdkStore =
-        new SdkStore(sdksFile, validateCompiledSdk, overrideSdkLocation, overrideSdkInt);
+        new SdkStore(sdksFile, validateCompiledSdk, overrideSdkLocation, overrideSdkInfo);
 
     addValidator(new ImplementationValidator(modelBuilder, environment));
+    addValidator(new FilterValidator(modelBuilder, environment));
     addValidator(
-        new ImplementsValidator(
-            modelBuilder, environment, sdkCheckMode, sdkStore, allowInDev, allowLooseSignatures));
+        new ImplementsValidator(modelBuilder, environment, sdkCheckMode, sdkStore, allowInDev));
     addValidator(new RealObjectValidator(modelBuilder, environment));
     addValidator(new ResetterValidator(modelBuilder, environment));
   }
@@ -160,8 +159,6 @@ public class RobolectricProcessor extends AbstractProcessor {
       this.priority = Integer.parseInt(options.getOrDefault(PRIORITY, "0"));
       this.allowInDev =
           !"true".equalsIgnoreCase(options.getOrDefault(DISABLE_INDEVELOPMENT, "false"));
-      this.allowLooseSignatures =
-          "true".equalsIgnoreCase(options.getOrDefault(ALLOW_LOOSE_SIGNATURES, "false"));
       if (this.shadowPackage == null) {
         throw new IllegalArgumentException("no package specified for " + PACKAGE_OPT);
       }

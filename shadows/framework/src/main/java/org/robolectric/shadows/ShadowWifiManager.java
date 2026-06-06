@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
@@ -13,6 +14,7 @@ import android.content.Intent;
 import android.net.ConnectivityManager;
 import android.net.DhcpInfo;
 import android.net.NetworkInfo;
+import android.net.wifi.BlockingOption;
 import android.net.wifi.ScanResult;
 import android.net.wifi.SoftApConfiguration;
 import android.net.wifi.WifiConfiguration;
@@ -66,6 +68,7 @@ public class ShadowWifiManager {
   private boolean accessWifiStatePermission = true;
   private boolean changeWifiStatePermission = true;
   private int wifiState = WifiManager.WIFI_STATE_ENABLED;
+  private boolean wifiModifiable = true;
   private boolean wasSaved = false;
   private WifiInfo wifiInfo;
   private List<ScanResult> scanResults;
@@ -83,6 +86,7 @@ public class ShadowWifiManager {
   private boolean isWpa3SuiteBSupported = false;
   private boolean doesCallerHavePermissionForGetPrivilegedConfiguredNetworks = true;
   private boolean returnAddNetworkFailure = false;
+  private AddNetworkResult addNetworkPrivilegedResult = null;
   private final AtomicInteger activeLockCount = new AtomicInteger(0);
   private final BitSet readOnlyNetworkIds = new BitSet();
   private final ConcurrentHashMap<WifiManager.OnWifiUsabilityStatsListener, Executor>
@@ -97,6 +101,7 @@ public class ShadowWifiManager {
   private ImmutableList<WifiNetworkSuggestion> lastAddedSuggestions = ImmutableList.of();
   private int addNetworkSuggestionsResult;
 
+  private final List<BlockingOption> disallowedBlockingOptions = new ArrayList<>();
   private final ConcurrentMap<LocalOnlyConnectionFailureListener, Executor>
       localOnlyConnectionFailureListenerExecutorMap = new ConcurrentHashMap<>();
 
@@ -157,8 +162,25 @@ public class ShadowWifiManager {
   @Implementation
   protected boolean setWifiEnabled(boolean wifiEnabled) {
     checkAccessWifiStatePermission();
+    if (!wifiModifiable) {
+      boolean isCurrentlyEnabled = (this.wifiState == WifiManager.WIFI_STATE_ENABLED);
+      return wifiEnabled == isCurrentlyEnabled;
+    }
     this.wifiState = wifiEnabled ? WifiManager.WIFI_STATE_ENABLED : WifiManager.WIFI_STATE_DISABLED;
     return true;
+  }
+
+  /**
+   * Sets whether calls to {@link #setWifiEnabled(boolean)} can modify the wifi state. This helps to
+   * simulate cases where the framework blocks the app's request, such as when airplane mode is
+   * enabled, or a user restriction is set.
+   *
+   * <p>If set to false, {@link #setWifiEnabled(boolean)} will not change the wifi state, and will
+   * return true if the requested state matches the current state, and false otherwise. By default,
+   * this is true and {@link #setWifiEnabled(boolean)} will always succeed and modify the state.
+   */
+  public void setWifiModifiable(boolean wifiModifiable) {
+    this.wifiModifiable = wifiModifiable;
   }
 
   public void setWifiState(int wifiState) {
@@ -318,12 +340,23 @@ public class ShadowWifiManager {
   }
 
   /**
+   * Sets the result of {@link #addNetworkPrivileged(WifiConfiguration)}. Subsequent calls to
+   * addNetworkPrivileged() will return this value.
+   */
+  public void setAddNetworkPrivilegedResult(AddNetworkResult result) {
+    this.addNetworkPrivilegedResult = result;
+  }
+
+  /**
    * The new version of {@link #addNetwork(WifiConfiguration)} which returns a more detailed failure
    * codes. The original implementation of this API is limited to Device Owner (DO), Profile Owner
    * (PO), system app, and privileged apps but this shadow can be called by all apps.
    */
   @Implementation(minSdk = S)
   protected AddNetworkResult addNetworkPrivileged(WifiConfiguration config) {
+    if (addNetworkPrivilegedResult != null) {
+      return addNetworkPrivilegedResult;
+    }
     if (config == null) {
       throw new IllegalArgumentException("config cannot be null");
     }
@@ -729,6 +762,19 @@ public class ShadowWifiManager {
                 }
               });
     }
+  }
+
+  @Implementation(minSdk = BAKLAVA /* BAKLAVA */)
+  protected void disallowCurrentSuggestedNetwork(BlockingOption blockingOption) {
+    disallowedBlockingOptions.add(blockingOption);
+  }
+
+  /**
+   * Returns the list of {@link BlockingOption}s passed to {@link
+   * #disallowCurrentSuggestedNetwork(BlockingOption)}.
+   */
+  public List<BlockingOption> getDisallowedBlockingOptions() {
+    return disallowedBlockingOptions;
   }
 
   private Context getContext() {

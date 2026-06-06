@@ -1,6 +1,8 @@
 package org.robolectric.shadows;
 
 import static android.os.Build.VERSION_CODES.O;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 import static org.robolectric.util.reflector.Reflector.reflector;
 
@@ -8,10 +10,14 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.media.Image;
+import android.media.Image.Plane;
+import android.media.ImageReader;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.PixelCopy;
 import android.view.PixelCopy.OnPixelCopyFinishedListener;
+import android.view.PixelCopy.Request;
 import android.view.Surface;
 import android.view.SurfaceView;
 import android.view.View;
@@ -30,9 +36,9 @@ import org.robolectric.shadows.ShadowWindowManagerGlobal.WindowManagerGlobalRefl
 import org.robolectric.util.PerfStatsCollector;
 import org.robolectric.util.reflector.Accessor;
 import org.robolectric.util.reflector.Constructor;
+import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
 import org.robolectric.util.reflector.Static;
-import org.robolectric.versioning.AndroidVersions.U;
 
 /**
  * Shadow for PixelCopy that uses View.draw to create screenshots. The real PixelCopy performs a
@@ -50,8 +56,14 @@ public class ShadowPixelCopy {
       @Nonnull Bitmap dest,
       @Nonnull OnPixelCopyFinishedListener listener,
       @Nonnull Handler listenerThread) {
-    takeScreenshot(source, dest, null);
-    alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
+    if (ShadowView.areRealDrawTraversalsEnabled()) {
+      // when realViewDrawTraversals are on, the view will be backed by a valid Surface.
+      // so just use that
+      reflector(PixelCopyReflector.class).request(source, dest, listener, listenerThread);
+    } else {
+      takeScreenshot(source, dest, null);
+      alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
+    }
   }
 
   @Implementation
@@ -61,11 +73,17 @@ public class ShadowPixelCopy {
       @Nonnull Bitmap dest,
       @Nonnull OnPixelCopyFinishedListener listener,
       @Nonnull Handler listenerThread) {
-    if (srcRect != null && srcRect.isEmpty()) {
-      throw new IllegalArgumentException("sourceRect is empty");
+    if (ShadowView.areRealDrawTraversalsEnabled()) {
+      // when realViewDrawTraversals are on, the view will be backed by a valid Surface.
+      // so just use that
+      reflector(PixelCopyReflector.class).request(source, srcRect, dest, listener, listenerThread);
+    } else {
+      if (srcRect != null && srcRect.isEmpty()) {
+        throw new IllegalArgumentException("sourceRect is empty");
+      }
+      takeScreenshot(source, dest, srcRect);
+      alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
     }
-    takeScreenshot(source, dest, srcRect);
-    alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
   }
 
   @Implementation
@@ -84,11 +102,17 @@ public class ShadowPixelCopy {
       @Nonnull Bitmap dest,
       @Nonnull OnPixelCopyFinishedListener listener,
       @Nonnull Handler listenerThread) {
-    if (srcRect != null && srcRect.isEmpty()) {
-      throw new IllegalArgumentException("sourceRect is empty");
+    if (ShadowView.areRealDrawTraversalsEnabled()) {
+      // when realViewDrawTraversals are on, the view will be backed by a valid Surface.
+      // so just use that
+      reflector(PixelCopyReflector.class).request(source, srcRect, dest, listener, listenerThread);
+    } else {
+      if (srcRect != null && srcRect.isEmpty()) {
+        throw new IllegalArgumentException("sourceRect is empty");
+      }
+      takeScreenshot(source.getDecorView(), dest, srcRect);
+      alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
     }
-    takeScreenshot(source.getDecorView(), dest, srcRect);
-    alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
   }
 
   @Implementation
@@ -101,20 +125,24 @@ public class ShadowPixelCopy {
     if (srcRect != null && srcRect.isEmpty()) {
       throw new IllegalArgumentException("sourceRect is empty");
     }
+    if (ShadowView.areRealDrawTraversalsEnabled()) {
+      captureImageFromSurface(source, dest, srcRect);
+    } else {
+      View view = findViewForSurface(requireNonNull(source));
 
-    View view = findViewForSurface(requireNonNull(source));
-    Rect adjustedSrcRect = null;
-    if (srcRect != null) {
-      adjustedSrcRect = new Rect(srcRect);
-      int[] locationInSurface = ShadowView.getLocationInSurfaceCompat(view);
-      // offset the srcRect by the decor view's location in the surface
-      adjustedSrcRect.offset(-locationInSurface[0], -locationInSurface[1]);
+      Rect adjustedSrcRect = null;
+      if (srcRect != null) {
+        adjustedSrcRect = new Rect(srcRect);
+        int[] locationInSurface = ShadowView.getLocationInSurfaceCompat(view);
+        // offset the srcRect by the decor view's location in the surface
+        adjustedSrcRect.offset(-locationInSurface[0], -locationInSurface[1]);
+      }
+      takeScreenshot(view, dest, adjustedSrcRect);
     }
-    takeScreenshot(view, dest, adjustedSrcRect);
     alertFinished(listener, listenerThread, PixelCopy.SUCCESS);
   }
 
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE)
   protected static void request(
       @ClassName("android.view.PixelCopy$Request") Object requestObject,
       Executor callbackExecutor,
@@ -157,6 +185,72 @@ public class ShadowPixelCopy {
         "Could not find view for surface. Is it attached to a window?");
   }
 
+  /**
+   * Method to obtain a Bitmap when using real View draw traversals. This method just takes the
+   * image already produced by the draw traversal as opposed to doing a re-draw.
+   */
+  static void captureImageFromSurface(Surface surface, Bitmap destBitmap, @Nullable Rect srcRect) {
+    validateBitmap(destBitmap);
+    checkState(Looper.getMainLooper().isCurrentThread());
+
+    ShadowNativeSurface shadowSurface = Shadow.extract(surface);
+    ImageReader imageReader = shadowSurface.getContainerImageReader();
+
+    if (doDimensionsMatch(destBitmap, imageReader, srcRect)) {
+      // fast path, just copy to destination screenshot, no need to resize
+      copyFromImageReader(imageReader, destBitmap);
+    } else {
+      // need to resize bitmap
+      Bitmap intermediateBitmap =
+          Bitmap.createBitmap(
+              imageReader.getWidth(), imageReader.getHeight(), Bitmap.Config.ARGB_8888);
+
+      copyFromImageReader(imageReader, intermediateBitmap);
+      Rect dst = new Rect(0, 0, destBitmap.getWidth(), destBitmap.getHeight());
+      Canvas resizingCanvas = new Canvas(destBitmap);
+      Paint paint = new Paint();
+      resizingCanvas.drawBitmap(intermediateBitmap, srcRect, dst, paint);
+      intermediateBitmap.recycle();
+    }
+  }
+
+  /**
+   * Determine if the image reader dimensions exactly match the given bitmap and cropping srcRect
+   */
+  private static boolean doDimensionsMatch(
+      Bitmap destBitmap, ImageReader imageReader, Rect srcRect) {
+    if (destBitmap.getWidth() != imageReader.getWidth()) {
+      return false;
+    }
+    if (destBitmap.getHeight() != imageReader.getHeight()) {
+      return false;
+    }
+    if (srcRect == null) {
+      // abort - srcRect is null, dimensions match!
+      return true;
+    }
+    if (srcRect.left != 0) {
+      return false;
+    }
+    if (srcRect.top != 0) {
+      return false;
+    }
+    if (srcRect.right != imageReader.getWidth()) {
+      return false;
+    }
+    if (srcRect.bottom != imageReader.getHeight()) {
+      return false;
+    }
+    return true;
+  }
+
+  private static void copyFromImageReader(ImageReader imageReader, Bitmap bitmap) {
+    try (Image nativeImage = imageReader.acquireNextImage()) {
+      Plane[] planes = nativeImage.getPlanes();
+      bitmap.copyPixelsFromBuffer(planes[0].getBuffer());
+    }
+  }
+
   private static void takeScreenshot(View view, Bitmap screenshot, @Nullable Rect srcRect) {
     validateBitmap(screenshot);
 
@@ -182,6 +276,7 @@ public class ShadowPixelCopy {
     Canvas resizingCanvas = new Canvas(screenshot);
     Paint paint = new Paint();
     resizingCanvas.drawBitmap(bitmap, srcRect, dst, paint);
+    bitmap.recycle();
   }
 
   private static void alertFinished(
@@ -206,25 +301,32 @@ public class ShadowPixelCopy {
     return bitmap;
   }
 
-  @Implements(value = PixelCopy.Request.Builder.class, minSdk = U.SDK_INT, isInAndroidSdk = false)
+  @Implements(
+      value = PixelCopy.Request.Builder.class,
+      minSdk = UPSIDE_DOWN_CAKE,
+      isInAndroidSdk = false)
   public static class ShadowPixelCopyRequestBuilder {
 
     // TODO(brettchabot): remove once robolectric has proper support for initializing a Surface
     // for now, this copies Android implementation and just omits the valid surface check
     @Implementation
     protected static PixelCopy.Request.Builder ofWindow(View source) {
-      if (source == null || !source.isAttachedToWindow()) {
-        throw new IllegalArgumentException("View must not be null & must be attached to window");
+      if (ShadowView.areRealDrawTraversalsEnabled()) {
+        return reflector(BuilderReflector.class).ofWindow(source);
+      } else {
+        if (source == null || !source.isAttachedToWindow()) {
+          throw new IllegalArgumentException("View must not be null & must be attached to window");
+        }
+        final Rect insets = new Rect();
+        Surface surface = null;
+        final ViewRootImpl root = source.getViewRootImpl();
+        if (root != null) {
+          surface = root.mSurface;
+          insets.set(root.mWindowAttributes.surfaceInsets);
+        }
+        PixelCopy.Request request = reflector(RequestReflector.class).newRequest(surface, insets);
+        return reflector(BuilderReflector.class).newBuilder(request);
       }
-      final Rect insets = new Rect();
-      Surface surface = null;
-      final ViewRootImpl root = source.getViewRootImpl();
-      if (root != null) {
-        surface = root.mSurface;
-        insets.set(root.mWindowAttributes.surfaceInsets);
-      }
-      PixelCopy.Request request = reflector(RequestReflector.class).newRequest(surface, insets);
-      return reflector(BuilderReflector.class).newBuilder(request);
     }
   }
 
@@ -232,12 +334,42 @@ public class ShadowPixelCopy {
   private interface PixelCopyReflector {
     @Static
     Rect adjustSourceRectForInsets(Rect insets, Rect srcRect);
+
+    @Static
+    @Direct
+    void request(
+        SurfaceView source,
+        Bitmap dest,
+        OnPixelCopyFinishedListener listener,
+        Handler listenerThread);
+
+    @Static
+    @Direct
+    void request(
+        SurfaceView source,
+        Rect srcRect,
+        Bitmap dest,
+        OnPixelCopyFinishedListener listener,
+        Handler listenerThread);
+
+    @Static
+    @Direct
+    void request(
+        Window source,
+        Rect srcRect,
+        Bitmap dest,
+        OnPixelCopyFinishedListener listener,
+        Handler listenerThread);
   }
 
   @ForType(PixelCopy.Request.Builder.class)
   private interface BuilderReflector {
     @Constructor
     PixelCopy.Request.Builder newBuilder(PixelCopy.Request request);
+
+    @Static
+    @Direct
+    Request.Builder ofWindow(View source);
   }
 
   @ForType(PixelCopy.Request.class)

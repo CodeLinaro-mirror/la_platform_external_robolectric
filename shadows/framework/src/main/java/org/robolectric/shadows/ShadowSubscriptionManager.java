@@ -1,6 +1,5 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.LOLLIPOP_MR1;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N;
 import static android.os.Build.VERSION_CODES.O;
@@ -12,10 +11,14 @@ import static android.os.Build.VERSION_CODES.TIRAMISU;
 import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 import static android.telephony.SubscriptionManager.INVALID_SIM_SLOT_INDEX;
 
+import android.annotation.RequiresApi;
+import android.content.Intent;
 import android.os.Build.VERSION;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.SubscriptionManager.OnSubscriptionsChangedListener;
+import android.telephony.TelephonyManager;
+import com.android.internal.telephony.PhoneConstants;
 import com.google.common.collect.ImmutableList;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,13 +28,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.HiddenApi;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.Resetter;
 import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.reflector.Accessor;
+import org.robolectric.util.reflector.ForType;
+import org.robolectric.util.reflector.Reflector;
 
-@Implements(value = SubscriptionManager.class, minSdk = LOLLIPOP_MR1)
+@Implements(value = SubscriptionManager.class)
 public class ShadowSubscriptionManager {
 
   private static boolean readPhoneStatePermission = true;
@@ -106,21 +113,71 @@ public class ShadowSubscriptionManager {
     ShadowSubscriptionManager.activeDataSubscriptionId = activeDataSubscriptionId;
   }
 
-  /** Sets the value that will be returned by {@link #getDefaultSubscriptionId()}. */
+  /**
+   * Sets the default subscription and broadcasts {@link
+   * SubscriptionManager#ACTION_DEFAULT_SUBSCRIPTION_CHANGED}
+   */
   public static void setDefaultSubscriptionId(int defaultSubscriptionId) {
     ShadowSubscriptionManager.defaultSubscriptionId = defaultSubscriptionId;
+    // Note that the default data subscription also corresponds to either the voice or data
+    // subscription depending on whether the device is voice capable, but we don't encode this here
+    // for simplicity and instead just have a 1:1 between the setter and the broadcast.
+    // Note: The broadcast was made public on SDK O and used the legacy extra prior.
+    Intent intent =
+        new Intent(SubscriptionManager.ACTION_DEFAULT_SUBSCRIPTION_CHANGED)
+            .putExtra(PhoneConstants.SUBSCRIPTION_KEY, defaultSubscriptionId);
+    if (VERSION.SDK_INT >= O) {
+      intent.putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, defaultSubscriptionId);
+    }
+    RuntimeEnvironment.getApplication().sendBroadcast(intent);
   }
 
+  /**
+   * Sets the default data subscription and broadcasts {@link
+   * TelephonyManager#ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED}
+   */
   public static void setDefaultDataSubscriptionId(int defaultDataSubscriptionId) {
     ShadowSubscriptionManager.defaultDataSubscriptionId = defaultDataSubscriptionId;
+    Intent intent =
+        new Intent(TelephonyManager.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED)
+            .putExtra(PhoneConstants.SUBSCRIPTION_KEY, defaultDataSubscriptionId);
+    if (VERSION.SDK_INT >= Q) {
+      // The canonical SubscriptionManager extra for this event was added in SDK Q.
+      intent.putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, defaultDataSubscriptionId);
+    }
+    RuntimeEnvironment.getApplication().sendBroadcast(intent);
   }
 
+  /**
+   * Sets the default SMS subscription and broadcasts {@link
+   * SubscriptionManager#ACTION_DEFAULT_SMS_SUBSCRIPTION_CHANGED}
+   */
   public static void setDefaultSmsSubscriptionId(int defaultSmsSubscriptionId) {
     ShadowSubscriptionManager.defaultSmsSubscriptionId = defaultSmsSubscriptionId;
+    // Note: The broadcast was made public on SDK O and used the legacy extra prior.
+    Intent intent =
+        new Intent(SubscriptionManager.ACTION_DEFAULT_SMS_SUBSCRIPTION_CHANGED)
+            .putExtra(PhoneConstants.SUBSCRIPTION_KEY, defaultSmsSubscriptionId);
+    if (VERSION.SDK_INT >= O) {
+      intent.putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, defaultSmsSubscriptionId);
+    }
+    RuntimeEnvironment.getApplication().sendBroadcast(intent);
   }
 
+  /**
+   * Sets the default voice subscription and broadcasts {@link
+   * TelephonyManager#ACTION_DEFAULT_VOICE_SUBSCRIPTION_CHANGED}
+   */
   public static void setDefaultVoiceSubscriptionId(int defaultVoiceSubscriptionId) {
     ShadowSubscriptionManager.defaultVoiceSubscriptionId = defaultVoiceSubscriptionId;
+    Intent intent =
+        new Intent(TelephonyManager.ACTION_DEFAULT_VOICE_SUBSCRIPTION_CHANGED)
+            .putExtra(PhoneConstants.SUBSCRIPTION_KEY, defaultVoiceSubscriptionId);
+    if (VERSION.SDK_INT >= Q) {
+      // The canonical SubscriptionManager extra for this event was added in SDK Q.
+      intent.putExtra(SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, defaultVoiceSubscriptionId);
+    }
+    RuntimeEnvironment.getApplication().sendBroadcast(intent);
   }
 
   /**
@@ -169,7 +226,7 @@ public class ShadowSubscriptionManager {
    * Returns the active list of {@link SubscriptionInfo} that were set via {@link
    * #setActiveSubscriptionInfoList}.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected List<SubscriptionInfo> getActiveSubscriptionInfoList() {
     checkReadPhoneStatePermission();
     return subscriptionList;
@@ -207,7 +264,7 @@ public class ShadowSubscriptionManager {
    * Returns the size of the list of {@link SubscriptionInfo} that were set via {@link
    * #setActiveSubscriptionInfoList}. If no list was set, returns 0.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected int getActiveSubscriptionInfoCount() {
     checkReadPhoneStatePermission();
     return subscriptionList == null ? 0 : subscriptionList.size();
@@ -219,7 +276,7 @@ public class ShadowSubscriptionManager {
    *
    * <p>An exception will be thrown if the READ_PHONE_STATE permission has not been granted.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected SubscriptionInfo getActiveSubscriptionInfo(int subId) {
     checkReadPhoneStatePermission();
     if (subscriptionList == null) {
@@ -238,7 +295,7 @@ public class ShadowSubscriptionManager {
    *     #getActiveSubscriptionInfoList} and the value returned by {@link
    *     #getActiveSubscriptionInfoCount}.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected int getActiveSubscriptionInfoCountMax() {
     List<SubscriptionInfo> infoList = getActiveSubscriptionInfoList();
 
@@ -381,7 +438,7 @@ public class ShadowSubscriptionManager {
    * Adds a listener to a local list of listeners. Will be triggered by {@link
    * #setActiveSubscriptionInfoList} when the local list of {@link SubscriptionInfo} is updated.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected void addOnSubscriptionsChangedListener(OnSubscriptionsChangedListener listener) {
     listeners.add(listener);
     listener.onSubscriptionsChanged();
@@ -402,7 +459,7 @@ public class ShadowSubscriptionManager {
    * Removes a listener from a local list of listeners. Will be triggered by {@link
    * #setActiveSubscriptionInfoList} when the local list of {@link SubscriptionInfo} is updated.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected void removeOnSubscriptionsChangedListener(OnSubscriptionsChangedListener listener) {
     listeners.remove(listener);
   }
@@ -418,7 +475,7 @@ public class ShadowSubscriptionManager {
   }
 
   /** Returns subscription Ids that were set via {@link #setActiveSubscriptionInfoList}. */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   @HiddenApi
   protected int[] getActiveSubscriptionIdList() {
     final List<SubscriptionInfo> infos = getActiveSubscriptionInfoList();
@@ -465,7 +522,7 @@ public class ShadowSubscriptionManager {
    * #setNetworkRoamingStatus} to return subscription Ids marked as roaming. Otherwise subscription
    * Ids will be considered as non-roaming if they are not in the cache.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   protected boolean isNetworkRoaming(int simSubscriptionId) {
     return roamingSimSubscriptionIds.contains(simSubscriptionId);
   }
@@ -497,7 +554,7 @@ public class ShadowSubscriptionManager {
    * Uses the map of subscription IDs to phone IDs managed by {@link #putPhoneId} and {@link
    * #removePhoneId} to return the phone ID for a given subscription ID.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1, maxSdk = P)
+  @Implementation(maxSdk = P)
   @HiddenApi
   protected static int getPhoneId(int subId) {
     if (phoneIds.containsKey(subId)) {
@@ -511,7 +568,7 @@ public class ShadowSubscriptionManager {
    * support, so its {@code int[]} return type ended up being an unused vestige from that older
    * design.
    */
-  @Implementation(minSdk = LOLLIPOP_MR1)
+  @Implementation
   @HiddenApi
   protected static int[] getSubId(int slotIndex) {
     int subId = getSubscriptionId(slotIndex);
@@ -619,6 +676,40 @@ public class ShadowSubscriptionManager {
     phoneNumberMap.put(subscriptionId, phoneNumber);
   }
 
+  /**
+   * Sets the opportunistic flag for the given {@code subscriptionId}.
+   *
+   * @return whether the opportunistic flag is updated.
+   */
+  @Implementation(minSdk = Q)
+  protected boolean setOpportunistic(boolean opportunistic, int subId) {
+    boolean changed = setOpportunisticInList(subscriptionList, subId, opportunistic);
+    changed |= setOpportunisticInList(allSubscriptionList, subId, opportunistic);
+    changed |= setOpportunisticInList(accessibleSubscriptionList, subId, opportunistic);
+    changed |= setOpportunisticInList(availableSubscriptionList, subId, opportunistic);
+
+    if (changed) {
+      dispatchOnSubscriptionsChanged();
+    }
+    return changed;
+  }
+
+  private boolean setOpportunisticInList(
+      List<SubscriptionInfo> list, int subId, boolean opportunistic) {
+    if (list == null) {
+      return false;
+    }
+    boolean changedInList = false;
+    for (SubscriptionInfo info : list) {
+      if (info.getSubscriptionId() == subId && info.isOpportunistic() != opportunistic) {
+        Reflector.reflector(SubscriptionInfoReflector.class, info)
+            .setIsOpportunistic(opportunistic);
+        changedInList = true;
+      }
+    }
+    return changedInList;
+  }
+
   @Resetter
   public static void reset() {
     activeDataSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
@@ -632,6 +723,12 @@ public class ShadowSubscriptionManager {
     phoneNumberMap.clear();
     readPhoneStatePermission = true;
     readPhoneNumbersPermission = true;
+  }
+
+  @ForType(SubscriptionInfo.class)
+  interface SubscriptionInfoReflector {
+    @Accessor("mIsOpportunistic")
+    void setIsOpportunistic(boolean opportunistic);
   }
 
   /** Builder class to create instance of {@link SubscriptionInfo}. */
@@ -664,6 +761,12 @@ public class ShadowSubscriptionManager {
 
     public SubscriptionInfoBuilder setDisplayName(String name) {
       ReflectionHelpers.setField(subscriptionInfo, "mDisplayName", name);
+      return this;
+    }
+
+    @RequiresApi(Q)
+    public SubscriptionInfoBuilder setCarrierId(int carrierId) {
+      ReflectionHelpers.setField(subscriptionInfo, "mCarrierId", carrierId);
       return this;
     }
 

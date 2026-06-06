@@ -1,5 +1,7 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
+import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
@@ -38,8 +40,14 @@ public class ShadowHardwareRenderer {
 
   // `nCreateProxy` function signature changed in R, have to create two functions with different
   // function name for pre-R and post-R.
-  @Implementation(minSdk = S, methodName = "nCreateProxy")
+  @Implementation(minSdk = S, maxSdk = BAKLAVA, methodName = "nCreateProxy")
   protected static long nCreateProxyFromS(boolean translucent, long rootRenderNode) {
+    return nCreateProxy(translucent, rootRenderNode);
+  }
+
+  @Implementation(minSdk = CINNAMON_BUN, methodName = "nCreateProxy")
+  protected static long nCreateProxyFromCB(boolean translucent, long rootRenderNode,
+      boolean useIpcCanvas) {
     return nCreateProxy(translucent, rootRenderNode);
   }
 

@@ -1,6 +1,6 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.LOLLIPOP_MR1;
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static android.os.Build.VERSION_CODES.N_MR1;
 import static android.os.Build.VERSION_CODES.O;
@@ -8,7 +8,9 @@ import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
+import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
 import static org.robolectric.util.reflector.Reflector.reflector;
+import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
 
 import android.os.MessageQueue;
 import android.view.Choreographer;
@@ -19,6 +21,7 @@ import java.lang.reflect.Array;
 import java.time.Duration;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.ClassName;
+import org.robolectric.annotation.Filter;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.RealObject;
@@ -28,11 +31,8 @@ import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
 import org.robolectric.util.reflector.Accessor;
 import org.robolectric.util.reflector.Constructor;
-import org.robolectric.util.reflector.Direct;
 import org.robolectric.util.reflector.ForType;
 import org.robolectric.util.reflector.WithType;
-import org.robolectric.versioning.AndroidVersions.Baklava;
-import org.robolectric.versioning.AndroidVersions.U;
 
 /**
  * Shadow of {@link DisplayEventReceiver}. The {@link Choreographer} is a subclass of {@link
@@ -47,7 +47,10 @@ import org.robolectric.versioning.AndroidVersions.U;
  * the next frame will only trigger when the clock is advance manually or via the {@link
  * ShadowLooper}.
  */
-@Implements(className = "android.view.DisplayEventReceiver", isInAndroidSdk = false)
+@Implements(
+    className = "android.view.DisplayEventReceiver",
+    isInAndroidSdk = false,
+    maxSdk = BAKLAVA)
 public class ShadowDisplayEventReceiver {
 
   private static final NativeObjRegistry<NativeDisplayEventReceiver> nativeObjRegistry =
@@ -68,12 +71,6 @@ public class ShadowDisplayEventReceiver {
     return nativeObjRegistry.register(new NativeDisplayEventReceiver(receiver));
   }
 
-  @Implementation(maxSdk = LOLLIPOP_MR1)
-  protected static long nativeInit(DisplayEventReceiver receiver, MessageQueue msgQueue) {
-    return nativeObjRegistry.register(
-        new NativeDisplayEventReceiver(new WeakReference<>(receiver)));
-  }
-
   @Implementation(minSdk = R, maxSdk = TIRAMISU)
   protected static long nativeInit(
       WeakReference<DisplayEventReceiver> receiver,
@@ -83,12 +80,22 @@ public class ShadowDisplayEventReceiver {
     return nativeInit(receiver, msgQueue);
   }
 
-  @Implementation(minSdk = U.SDK_INT)
+  @Implementation(minSdk = UPSIDE_DOWN_CAKE, maxSdk = BAKLAVA)
   protected static long nativeInit(
       WeakReference<DisplayEventReceiver> receiver,
       WeakReference<Object> vsyncEventData,
       MessageQueue msgQueue,
       int vsyncSource,
+      int eventRegistration,
+      long layerHandle) {
+    return nativeInit(receiver, msgQueue);
+  }
+
+  @Implementation(minSdk = POST_BAKLAVA)
+  protected static long nativeInit(
+      WeakReference<DisplayEventReceiver> receiver,
+      WeakReference<Object> vsyncEventData,
+      MessageQueue msgQueue,
       int eventRegistration,
       long layerHandle) {
     return nativeInit(receiver, msgQueue);
@@ -113,14 +120,13 @@ public class ShadowDisplayEventReceiver {
     return nativeObjRegistry.getNativeObject(receiverPtr).getLatestVsyncEventData();
   }
 
-  @Implementation(maxSdk = R)
+  @Filter(maxSdk = R)
   protected void dispose(boolean finalized) {
     CloseGuard closeGuard = displayEventReceiverReflector.getCloseGuard();
     // Suppresses noisy CloseGuard warning
     if (closeGuard != null) {
       closeGuard.close();
     }
-    displayEventReceiverReflector.dispose(finalized);
   }
 
   protected void onVsync(long frameTimeNanos, int frame, Object vsyncEventData) {
@@ -181,7 +187,7 @@ public class ShadowDisplayEventReceiver {
       ShadowPausedSystemClock.addStaticListener(clockListener);
     }
 
-    private void onClockAdvanced() {
+    private void onClockAdvanced(Duration advancedBy) {
       synchronized (this) {
         long nextVsyncTime = ShadowChoreographer.getNextVsyncTimeNanos();
         if (nextVsyncTime == 0 || ShadowPausedSystemClock.uptimeNanos() < nextVsyncTime) {
@@ -253,7 +259,7 @@ public class ShadowDisplayEventReceiver {
                   int.class,
                   long.class,
                   int.class);
-          if (RuntimeEnvironment.getApiLevel() < Baklava.SDK_INT || !baklavaConstructor) {
+          if (RuntimeEnvironment.getApiLevel() < BAKLAVA || !baklavaConstructor) {
             return vsyncEventDataReflector.newVsyncEventData(
                 timelineArray,
                 /* preferredFrameTimelineIndex= */ 0,
@@ -287,9 +293,6 @@ public class ShadowDisplayEventReceiver {
   /** Reflector interface for {@link DisplayEventReceiver}'s internals. */
   @ForType(DisplayEventReceiver.class)
   protected interface DisplayEventReceiverReflector {
-
-    @Direct
-    void dispose(boolean finalized);
 
     void onVsync(long timestampNanos, int frame);
 

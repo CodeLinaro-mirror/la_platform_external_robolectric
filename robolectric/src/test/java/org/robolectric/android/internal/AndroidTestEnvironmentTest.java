@@ -1,7 +1,9 @@
 package org.robolectric.android.internal;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.O;
 import static android.os.Build.VERSION_CODES.Q;
+import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 import static org.robolectric.annotation.ConscryptMode.Mode.OFF;
@@ -17,10 +19,8 @@ import android.content.res.Resources;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Process;
 import android.provider.MediaStore;
 import android.util.DisplayMetrics;
-import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import java.io.File;
 import java.security.GeneralSecurityException;
@@ -30,8 +30,10 @@ import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.crypto.Cipher;
@@ -42,6 +44,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.BootstrapDeferringRobolectricTestRunner;
 import org.robolectric.BootstrapDeferringRobolectricTestRunner.BootstrapWrapperI;
 import org.robolectric.BootstrapDeferringRobolectricTestRunner.RoboInject;
+import org.robolectric.Robolectric;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.DeviceConfig;
 import org.robolectric.android.DeviceConfig.ScreenSize;
@@ -52,21 +55,16 @@ import org.robolectric.annotation.experimental.LazyApplication;
 import org.robolectric.annotation.experimental.LazyApplication.LazyLoad;
 import org.robolectric.internal.ShadowProvider;
 import org.robolectric.junit.rules.SetSystemPropertyRule;
-import org.robolectric.manifest.AndroidManifest;
-import org.robolectric.manifest.RoboNotFoundException;
 import org.robolectric.pluginapi.TestEnvironmentLifecyclePlugin;
 import org.robolectric.plugins.HierarchicalConfigurationStrategy.ConfigurationImpl;
 import org.robolectric.plugins.StubSdk;
-import org.robolectric.res.ResourceTable;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowApplication;
 import org.robolectric.shadows.ShadowLooper;
-import org.robolectric.shadows.testing.TestActivity;
-import org.robolectric.versioning.AndroidVersions.Baklava;
 
 @RunWith(BootstrapDeferringRobolectricTestRunner.class)
 @LooperMode(LEGACY)
-@Config(maxSdk = Baklava.SDK_INT)
+@Config(maxSdk = BAKLAVA)
 public class AndroidTestEnvironmentTest {
 
   @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
@@ -80,7 +78,7 @@ public class AndroidTestEnvironmentTest {
     assertThat(RuntimeEnvironment.getMasterScheduler())
         .isSameInstanceAs(ShadowLooper.getShadowMainLooper().getScheduler());
     assertThat(RuntimeEnvironment.getMasterScheduler())
-        .isSameInstanceAs(ShadowApplication.getInstance().getForegroundThreadScheduler());
+        .isSameInstanceAs(Robolectric.getForegroundThreadScheduler());
   }
 
   @Test
@@ -92,7 +90,7 @@ public class AndroidTestEnvironmentTest {
     final ShadowApplication shadowApplication =
         Shadow.extract(ApplicationProvider.getApplicationContext());
     assertThat(shadowApplication.getBackgroundThreadScheduler())
-        .isSameInstanceAs(shadowApplication.getForegroundThreadScheduler());
+        .isSameInstanceAs(Robolectric.getForegroundThreadScheduler());
     assertThat(RuntimeEnvironment.getMasterScheduler())
         .isSameInstanceAs(RuntimeEnvironment.getMasterScheduler());
   }
@@ -103,7 +101,7 @@ public class AndroidTestEnvironmentTest {
     final ShadowApplication shadowApplication =
         Shadow.extract(ApplicationProvider.getApplicationContext());
     assertThat(shadowApplication.getBackgroundThreadScheduler())
-        .isNotSameInstanceAs(shadowApplication.getForegroundThreadScheduler());
+        .isNotSameInstanceAs(Robolectric.getForegroundThreadScheduler());
   }
 
   @Test
@@ -139,10 +137,10 @@ public class AndroidTestEnvironmentTest {
       throws CertificateException, NoSuchAlgorithmException {
     bootstrapWrapper.callSetUpApplicationState();
     CertificateFactory factory = CertificateFactory.getInstance("X.509");
-    assertThat(factory.getProvider().getName()).isEqualTo("Conscrypt");
+    assertThat(factory.getProvider().getName()).isAnyOf("Conscrypt", "AndroidOpenSSL");
 
     MessageDigest digest = MessageDigest.getInstance("SHA256");
-    assertThat(digest.getProvider().getName()).isEqualTo("Conscrypt");
+    assertThat(digest.getProvider().getName()).isAnyOf("Conscrypt", "AndroidOpenSSL");
   }
 
   @Test
@@ -239,24 +237,6 @@ public class AndroidTestEnvironmentTest {
         };
     bootstrapWrapper.tearDownApplication();
     assertThat(events).containsExactly("terminated");
-  }
-
-  /** Can't use Mockito for classloader issues */
-  static class ThrowingManifest extends AndroidManifest {
-    public ThrowingManifest(AndroidManifest androidManifest) {
-      super(
-          androidManifest.getAndroidManifestFile(),
-          androidManifest.getResDirectory(),
-          androidManifest.getAssetsDirectory(),
-          androidManifest.getLibraryManifests(),
-          null,
-          androidManifest.getApkFile());
-    }
-
-    @Override
-    public void initMetaData(ResourceTable resourceTable) throws RoboNotFoundException {
-      throw new RoboNotFoundException("This is just a test");
-    }
   }
 
   @Test
@@ -391,18 +371,22 @@ public class AndroidTestEnvironmentTest {
     assertThat(getExternalImageCount(context)).isEqualTo(-1);
   }
 
+  @Config(minSdk = VANILLA_ICE_CREAM)
   @Test
-  public void testUid_uidMatchesApplicationUid() {
+  public void clears_configurationSystemProperties() {
+    Map<String, String> originalProperties = new HashMap<>();
+    String[] propertiesToCheck = {
+      "use_base_native_hostruntime",
+      "core_native_classes",
+      "graphics_native_classes",
+      "method_binding_format"
+    };
+    for (String property : propertiesToCheck) {
+      originalProperties.put(property, System.getProperty(property));
+    }
     bootstrapWrapper.callSetUpApplicationState();
-    try (ActivityScenario<TestActivity> scenario = ActivityScenario.launch(TestActivity.class)) {
-      scenario.onActivity(
-          activity -> {
-            assertThat(activity.getApplicationInfo().uid).isEqualTo(Process.myUid());
-            assertThat(RuntimeEnvironment.getApplication().getApplicationInfo().uid)
-                .isEqualTo(Process.myUid());
-            assertThat(ApplicationProvider.getApplicationContext().getApplicationInfo().uid)
-                .isEqualTo(Process.myUid());
-          });
+    for (String property : propertiesToCheck) {
+      assertThat(System.getProperty(property)).isEqualTo(originalProperties.get(property));
     }
   }
 

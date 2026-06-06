@@ -1,10 +1,10 @@
 package org.robolectric.shadows;
 
+import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.M;
 import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.content.Context;
@@ -16,30 +16,29 @@ import android.os.Build.VERSION_CODES;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.security.Signature;
-import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.robolectric.Robolectric;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.junit.rules.SetSystemPropertyRule;
+import org.robolectric.shadow.api.Shadow;
 
 @RunWith(AndroidJUnit4.class)
-@Config(minSdk = M)
+@Config(minSdk = M, maxSdk = BAKLAVA)
 public class ShadowFingerprintManagerTest {
-
-  private FingerprintManager manager;
-
-  @Before
-  public void setUp() {
-    manager =
-        (FingerprintManager)
-            ApplicationProvider.getApplicationContext()
-                .getSystemService(Context.FINGERPRINT_SERVICE);
-  }
+  @Rule public SetSystemPropertyRule setSystemPropertyRule = new SetSystemPropertyRule();
 
   @Test
   public void authenticate_success() {
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
+
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
 
     AuthenticationCallback mockCallback = mock(AuthenticationCallback.class);
 
@@ -47,7 +46,7 @@ public class ShadowFingerprintManagerTest {
 
     manager.authenticate(cryptoObject, null, 0, mockCallback, null);
 
-    shadowOf(manager).authenticationSucceeds();
+    shadowFingerprintManager.authenticationSucceeds();
 
     ArgumentCaptor<AuthenticationResult> result =
         ArgumentCaptor.forClass(AuthenticationResult.class);
@@ -58,6 +57,12 @@ public class ShadowFingerprintManagerTest {
 
   @Test
   public void authenticate_failure() {
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
+
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
 
     AuthenticationCallback mockCallback = mock(AuthenticationCallback.class);
 
@@ -65,55 +70,79 @@ public class ShadowFingerprintManagerTest {
 
     manager.authenticate(cryptoObject, null, 0, mockCallback, null);
 
-    shadowOf(manager).authenticationFails();
+    shadowFingerprintManager.authenticationFails();
 
     verify(mockCallback).onAuthenticationFailed();
   }
 
   @Test
   public void hasEnrolledFingerprints() {
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
+
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
     assertThat(manager.hasEnrolledFingerprints()).isFalse();
 
-    shadowOf(manager).setHasEnrolledFingerprints(true);
+    shadowFingerprintManager.setHasEnrolledFingerprints(true);
 
     assertThat(manager.hasEnrolledFingerprints()).isTrue();
   }
 
   @Test
   public void setDefaultFingerprints() {
-    assertThat(shadowOf(manager).getEnrolledFingerprints()).isEmpty();
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
 
-    shadowOf(manager).setDefaultFingerprints(1);
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
+    assertThat(shadowFingerprintManager.getEnrolledFingerprints()).isEmpty();
+
+    shadowFingerprintManager.setDefaultFingerprints(1);
     assertThat(manager.getEnrolledFingerprints().get(0).getName().toString())
         .isEqualTo("Fingerprint 0");
 
-    assertThat(shadowOf(manager).getFingerprintId(0)).isEqualTo(0);
+    assertThat(shadowFingerprintManager.getFingerprintId(0)).isEqualTo(0);
     assertThat(manager.hasEnrolledFingerprints()).isTrue();
 
-    shadowOf(manager).setDefaultFingerprints(0);
+    shadowFingerprintManager.setDefaultFingerprints(0);
     assertThat(manager.getEnrolledFingerprints()).isEmpty();
     assertThat(manager.hasEnrolledFingerprints()).isFalse();
   }
 
   @Test
   public void setHasEnrolledFingerprints_shouldSetNumberOfFingerprints() {
-    assertThat(shadowOf(manager).getEnrolledFingerprints()).isEmpty();
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
 
-    shadowOf(manager).setHasEnrolledFingerprints(true);
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
+    assertThat(shadowFingerprintManager.getEnrolledFingerprints()).isEmpty();
+
+    shadowFingerprintManager.setHasEnrolledFingerprints(true);
 
     assertThat(manager.getEnrolledFingerprints()).hasSize(1);
     assertThat(manager.hasEnrolledFingerprints()).isTrue();
 
-    shadowOf(manager).setHasEnrolledFingerprints(false);
+    shadowFingerprintManager.setHasEnrolledFingerprints(false);
     assertThat(manager.getEnrolledFingerprints()).isEmpty();
     assertThat(manager.hasEnrolledFingerprints()).isFalse();
   }
 
   @Test
   public void isHardwareDetected() {
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
+
+    ShadowFingerprintManager shadowFingerprintManager = Shadow.extract(manager);
     assertThat(manager.isHardwareDetected()).isFalse();
 
-    shadowOf(manager).setIsHardwareDetected(true);
+    shadowFingerprintManager.setIsHardwareDetected(true);
 
     assertThat(manager.isHardwareDetected()).isTrue();
   }
@@ -121,14 +150,18 @@ public class ShadowFingerprintManagerTest {
   @Test
   @Config(sdk = VERSION_CODES.S)
   public void getSensorPropertiesInternal_notNull() {
+    FingerprintManager manager =
+        (FingerprintManager)
+            ApplicationProvider.getApplicationContext()
+                .getSystemService(Context.FINGERPRINT_SERVICE);
+
     assertThat(manager.getSensorPropertiesInternal()).isNotNull();
   }
 
   @Test
   @Config(minSdk = VERSION_CODES.O)
   public void fingerprintManager_activityContextEnabled_differentInstancesHaveConsistentState() {
-    String originalProperty = System.getProperty("robolectric.createActivityContexts", "");
-    System.setProperty("robolectric.createActivityContexts", "true");
+    setSystemPropertyRule.set("robolectric.createActivityContexts", "true");
 
     try (ActivityController<Activity> controller =
         Robolectric.buildActivity(Activity.class).setup()) {
@@ -151,9 +184,6 @@ public class ShadowFingerprintManagerTest {
       boolean hasActivityEnrolledFingerprints =
           activityFingerprintManager.hasEnrolledFingerprints();
       assertThat(hasActivityEnrolledFingerprints).isEqualTo(hasApplicationEnrolledFingerprints);
-
-    } finally {
-      System.setProperty("robolectric.createActivityContexts", originalProperty);
     }
   }
 }
