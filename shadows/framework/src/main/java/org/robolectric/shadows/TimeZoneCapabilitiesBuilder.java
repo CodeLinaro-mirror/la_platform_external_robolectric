@@ -33,21 +33,21 @@ public class TimeZoneCapabilitiesBuilder {
   @CanIgnoreReturnValue
   public TimeZoneCapabilitiesBuilder setConfigureAutoDetectionEnabledCapability(
       @CapabilityState int value) {
-    var unused = builder.setConfigureAutoDetectionEnabledCapability(value);
+    TimeZoneCapabilities.Builder unused = builder.setConfigureAutoDetectionEnabledCapability(value);
     return this;
   }
 
   @CanIgnoreReturnValue
   public TimeZoneCapabilitiesBuilder setConfigureGeoDetectionEnabledCapability(
       @CapabilityState int value) {
-    var unused = builder.setConfigureGeoDetectionEnabledCapability(value);
+    TimeZoneCapabilities.Builder unused = builder.setConfigureGeoDetectionEnabledCapability(value);
     return this;
   }
 
   @CanIgnoreReturnValue
   public TimeZoneCapabilitiesBuilder setUseLocationEnabled(boolean value) {
     if (RuntimeEnvironment.getApiLevel() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      var unused = builder.setUseLocationEnabled(value);
+      TimeZoneCapabilities.Builder unused = builder.setUseLocationEnabled(value);
     }
     return this;
   }
@@ -55,7 +55,7 @@ public class TimeZoneCapabilitiesBuilder {
   @CanIgnoreReturnValue
   public TimeZoneCapabilitiesBuilder setSetManualTimeZoneCapability(@CapabilityState int value) {
     if (RuntimeEnvironment.getApiLevel() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-      var unused = builder.setSetManualTimeZoneCapability(value);
+      TimeZoneCapabilities.Builder unused = builder.setSetManualTimeZoneCapability(value);
     } else if (hasMethod("setSuggestManualTimeZoneCapability", int.class)) {
       ReflectionHelpers.callInstanceMethod(
           builder, "setSuggestManualTimeZoneCapability", ClassParameter.from(int.class, value));
