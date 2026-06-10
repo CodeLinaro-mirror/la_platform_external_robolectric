@@ -1,21 +1,19 @@
 package org.robolectric.shadows;
 
-import static org.robolectric.versioning.VersionCalculator.POST_BAKLAVA;
+import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
 
 import android.hardware.input.VirtualKeyEvent;
 import android.hardware.input.VirtualKeyboard;
 import android.os.Build.VERSION_CODES;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 
 /** Shadow for VirtualKeyboard. */
 @Implements(value = VirtualKeyboard.class, minSdk = VERSION_CODES.TIRAMISU, isInAndroidSdk = false)
-public class ShadowVirtualKeyboard {
+public class ShadowVirtualKeyboard extends ShadowVirtualInputDevice {
 
-  private final AtomicBoolean isClosed = new AtomicBoolean(false);
   private final List<VirtualKeyEvent> sentEvents = new ArrayList<>();
 
   @Implementation
@@ -27,12 +25,18 @@ public class ShadowVirtualKeyboard {
     return sentEvents;
   }
 
-  @Implementation
+  // POST_BAKLAVA moved close() to ShadowVirtualKeyboard.
+  @Override
+  @Implementation(minSdk = CINNAMON_BUN)
+  @SuppressWarnings("RedundantOverride") // Needed because of hierarchy changes with POST_B.
   protected void close() {
-    isClosed.set(true);
+    super.close();
   }
 
+  // POST_BAKLAVA moved close() to ShadowVirtualKeyboard.
+  @Override
+  @SuppressWarnings("RedundantOverride") // Needed because of hierarchy changes with POST_B.
   public boolean isClosed() {
-    return isClosed.get();
+    return super.isClosed();
   }
 }
