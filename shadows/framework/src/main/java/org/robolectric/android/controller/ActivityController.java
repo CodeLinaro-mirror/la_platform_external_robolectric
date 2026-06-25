@@ -23,6 +23,7 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.Display;
+import android.view.View;
 import android.view.ViewRootImpl;
 import android.view.WindowManager;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
@@ -249,6 +250,10 @@ public class ActivityController<T extends Activity>
   }
 
   public ActivityController<T> windowFocusChanged(boolean hasFocus) {
+    return windowFocusChanged(hasFocus, View.FOCUS_UNDEFINED);
+  }
+
+  public ActivityController<T> windowFocusChanged(boolean hasFocus, @View.FocusDirection int direction) {
     ViewRootImpl root = getViewRoot();
     if (root == null) {
       // root can be null if looper was paused during visible. Flush the looper and try again
@@ -258,7 +263,7 @@ public class ActivityController<T extends Activity>
       callDispatchResized(root);
     }
 
-    ((ShadowViewRootImpl) extract(root)).callWindowFocusChanged(hasFocus);
+    ((ShadowViewRootImpl) extract(root)).callWindowFocusChanged(hasFocus, direction);
 
     shadowMainLooper.idleIfPaused();
     return this;
