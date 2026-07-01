@@ -33,7 +33,9 @@ public class ShadowInputEventReceiverTest {
     CloseGuard.Reporter originalReporter = CloseGuard.getReporter();
     try {
       CloseGuard.setReporter((s, throwable) -> closeGuardWarned.set(true));
-      new MyInputEventReceiver(new InputChannel(), Looper.getMainLooper()).finalize();
+      InputChannel[] channels = InputChannel.openInputChannelPair("TestChannel");
+      new MyInputEventReceiver(channels[0], Looper.getMainLooper()).finalize();
+      channels[1].dispose();
       assertThat(closeGuardWarned.get()).isFalse();
     } finally {
       CloseGuard.setReporter(originalReporter);
