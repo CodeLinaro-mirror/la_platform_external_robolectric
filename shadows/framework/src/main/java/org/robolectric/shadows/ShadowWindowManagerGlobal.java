@@ -230,7 +230,7 @@ public class ShadowWindowManagerGlobal {
     @Nullable protected ClipData lastDragClipData;
     @Nullable public List<Rect> systemGestureExclusionRects;
 
-    protected int addToDisplay(Object[] args) {
+    protected Object addToDisplay(Object[] args) {
       int sdk = getApiLevel();
       WindowInfo windowInfo = windows.computeIfAbsent((IWindow) args[0], id -> new WindowInfo());
       int displayId = (int) args[sdk <= R ? 4 : 3];
@@ -250,6 +250,7 @@ public class ShadowWindowManagerGlobal {
       }
       Rect[] rects = findAll(Rect.class, args);
       int rectIdx = 0;
+      AddWindowResult addWindowResult = null;
       if (sdk <= R) {
         configureWindowFrames(
             windowInfo,
@@ -263,14 +264,14 @@ public class ShadowWindowManagerGlobal {
       } else { // post insets migration
         Optional<WindowRelayoutResult> layout = Optional.empty();
         if (sdk >= CINNAMON_BUN) {
-          layout = findFirstOpt(AddWindowResult.class, args).map(result -> {
-            if (result.relayoutResult == null) {
-              result.relayoutResult = new WindowRelayoutResult();
-            }
-            return result.relayoutResult;
-          });
-        }
-        if (layout.isEmpty() && sdk >= VANILLA_ICE_CREAM) {
+          addWindowResult = new AddWindowResult();
+          addWindowResult.relayoutResult = new WindowRelayoutResult();
+          Configuration configuration =
+              org.robolectric.RuntimeEnvironment.getApplication().getResources().getConfiguration();
+          addWindowResult.relayoutResult.mergedConfiguration.setConfiguration(
+              configuration, configuration);
+          layout = Optional.of(addWindowResult.relayoutResult);
+        } else if (sdk >= VANILLA_ICE_CREAM) {
           layout = findFirstOpt(WindowRelayoutResult.class, args);
         }
         configureWindowFrames(
@@ -304,6 +305,10 @@ public class ShadowWindowManagerGlobal {
         }
       }
       res |= inTouchMode ? ADD_FLAG_IN_TOUCH_MODE : 0;
+      if (addWindowResult != null) {
+        addWindowResult.returnCode = res;
+        return addWindowResult;
+      }
       return res;
     }
 
