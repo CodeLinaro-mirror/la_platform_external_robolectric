@@ -307,6 +307,8 @@ public class ShadowWindowManagerGlobal {
       res |= inTouchMode ? ADD_FLAG_IN_TOUCH_MODE : 0;
       if (addWindowResult != null) {
         addWindowResult.returnCode = res;
+        addWindowResult.appVisible = (res & ADD_FLAG_APP_VISIBLE) != 0;
+        addWindowResult.inTouchMode = (res & ADD_FLAG_IN_TOUCH_MODE) != 0;
         return addWindowResult;
       }
       return res;
