@@ -1,11 +1,11 @@
 package org.robolectric.shadows;
 
 import static android.os.Build.VERSION_CODES.BAKLAVA;
-import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.P;
 import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.R;
 import static org.robolectric.util.reflector.Reflector.reflector;
+import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
 import static org.robolectric.versioning.VersionCalculator.POST_CINNAMON_BUN;
 
 import android.content.res.AssetManager;
@@ -30,7 +30,6 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.res.android.NativeObjRegistry;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.reflector.Accessor;
 import org.robolectric.util.reflector.Constructor;
 import org.robolectric.util.reflector.ForType;
@@ -439,7 +438,7 @@ public class ShadowImageDecoder {
         decodeAsAlphaMask,
         null);
   }
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = CINNAMON_BUN, maxSdk = CINNAMON_BUN)
   protected static Bitmap nDecodeBitmap(
       long nativePtr,
       ImageDecoder decoder,
@@ -503,7 +502,7 @@ public class ShadowImageDecoder {
     return ImageDecoder_nGetSampledSize(nativePtr, sampleSize);
   }
 
-  @Implementation
+  @Implementation(maxSdk = CINNAMON_BUN)
   protected static void nGetPadding(long nativePtr, Rect outRect) {
     ImageDecoder_nGetPadding(nativePtr, outRect);
   }
@@ -513,12 +512,12 @@ public class ShadowImageDecoder {
     ImageDecoder_nClose(nativePtr);
   }
 
-  @Implementation
+  @Implementation(maxSdk = CINNAMON_BUN)
   protected static String nGetMimeType(long nativePtr) {
     return ImageDecoder_nGetMimeType(nativePtr);
   }
 
-  @Implementation
+  @Implementation(maxSdk = CINNAMON_BUN)
   protected static ColorSpace nGetColorSpace(long nativePtr) {
     return ImageDecoder_nGetColorSpace(nativePtr);
   }

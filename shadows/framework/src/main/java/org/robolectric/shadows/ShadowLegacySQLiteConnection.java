@@ -1,6 +1,5 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.O;
 import static android.os.Build.VERSION_CODES.O_MR1;
@@ -8,6 +7,8 @@ import static android.os.Build.VERSION_CODES.Q;
 import static android.os.Build.VERSION_CODES.S_V2;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
 import static android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM;
+import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
+import static org.robolectric.versioning.VersionCalculator.POST_CINNAMON_BUN;
 
 
 import android.database.sqlite.SQLiteAbortException;
@@ -115,12 +116,12 @@ public class ShadowLegacySQLiteConnection extends ShadowSQLiteConnection {
     CONNECTIONS.close(connectionPtr);
   }
 
-  @Implementation(maxSdk = BAKLAVA)
+  @Implementation(maxSdk = CINNAMON_BUN)
   protected static void nativeFinalizeStatement(long connectionPtr, long statementPtr) {
     CONNECTIONS.finalizeStmt(connectionPtr, statementPtr);
   }
 
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = POST_CINNAMON_BUN)
   protected static void nativeFinalizeStatement(long statementPtr) {
     CONNECTIONS.finalizeStmt(statementPtr);
   }

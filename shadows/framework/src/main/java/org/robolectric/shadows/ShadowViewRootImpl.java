@@ -1,6 +1,5 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.BAKLAVA;
 import static android.os.Build.VERSION_CODES.R;
 import static android.os.Build.VERSION_CODES.S_V2;
 import static android.os.Build.VERSION_CODES.TIRAMISU;
@@ -131,17 +130,19 @@ public class ShadowViewRootImpl {
   }
 
   public void callWindowFocusChanged(boolean hasFocus) {
-    callWindowFocusChanged(hasFocus, View.FOCUS_UNDEFINED);
+    callWindowFocusChanged(hasFocus, /* direction= */ 0);
   }
 
   public void callWindowFocusChanged(boolean hasFocus, int direction) {
     if (RuntimeEnvironment.getApiLevel() <= S_V2) {
       reflector(ViewRootImplReflector.class, realObject)
           .windowFocusChanged(hasFocus, ShadowWindowManagerGlobal.getInTouchMode());
-    } else if (RuntimeEnvironment.getApiLevel() <= BAKLAVA) {
-      reflector(ViewRootImplReflector.class, realObject).windowFocusChanged(hasFocus);
     } else {
-      reflector(ViewRootImplReflector.class, realObject).windowFocusChanged(hasFocus, direction);
+      try {
+        reflector(ViewRootImplReflector.class, realObject).windowFocusChanged(hasFocus, direction);
+      } catch (Throwable t) {
+        reflector(ViewRootImplReflector.class, realObject).windowFocusChanged(hasFocus);
+      }
     }
   }
 

@@ -1,3 +1,5 @@
+import org.robolectric.gradle.AndroidSdk
+
 plugins {
   alias(libs.plugins.robolectric.deployed.java.module)
   alias(libs.plugins.robolectric.java.module)
@@ -69,4 +71,8 @@ fun androidStubsJar(): ConfigurableFileCollection {
   }
 
   return files(androidJarPath)
+}
+
+tasks.withType<Test>().configureEach {
+  systemProperty("robolectric.enableFrameInfoVsyncOffsetFix", "true")
 }

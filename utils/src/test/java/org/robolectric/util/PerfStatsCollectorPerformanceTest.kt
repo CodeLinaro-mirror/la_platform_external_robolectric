@@ -23,9 +23,7 @@ class PerfStatsCollectorPerformanceTest {
     for (i in 0 until threadCount) {
       executor.execute {
         try {
-          for (j in 0 until incrementsPerThread) {
-            collector.incrementCount("metric_$i")
-          }
+          repeat(incrementsPerThread) { collector.incrementCount("metric_$i") }
         } finally {
           latch.countDown()
         }
@@ -36,7 +34,11 @@ class PerfStatsCollectorPerformanceTest {
     val end = System.nanoTime()
     executor.shutdown()
 
-    println("Took ${TimeUnit.NANOSECONDS.toMillis(end - start)} ms for ${threadCount * incrementsPerThread} increments across $threadCount threads (different metrics)")
+    println(
+      "Took ${TimeUnit.NANOSECONDS.toMillis(end - start)} ms for " +
+        "${threadCount * incrementsPerThread} increments across $threadCount " +
+        "threads (different metrics)"
+    )
 
     val metrics = collector.metrics
     assertThat(metrics).hasSize(threadCount)
@@ -56,9 +58,7 @@ class PerfStatsCollectorPerformanceTest {
     for (i in 0 until threadCount) {
       executor.execute {
         try {
-          for (j in 0 until incrementsPerThread) {
-            collector.incrementCount("same_metric")
-          }
+          repeat(incrementsPerThread) { collector.incrementCount("same_metric") }
         } finally {
           latch.countDown()
         }
@@ -69,7 +69,11 @@ class PerfStatsCollectorPerformanceTest {
     val end = System.nanoTime()
     executor.shutdown()
 
-    println("Took ${TimeUnit.NANOSECONDS.toMillis(end - start)} ms for ${threadCount * incrementsPerThread} increments across $threadCount threads (same metric)")
+    println(
+      "Took ${TimeUnit.NANOSECONDS.toMillis(end - start)} ms for " +
+        "${threadCount * incrementsPerThread} increments across $threadCount " +
+        "threads (same metric)"
+    )
 
     val metrics = collector.metrics
     assertThat(metrics).hasSize(1)

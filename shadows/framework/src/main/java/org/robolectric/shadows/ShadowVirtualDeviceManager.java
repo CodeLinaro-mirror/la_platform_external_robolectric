@@ -30,6 +30,7 @@ import android.hardware.input.VirtualTouchscreen;
 import android.hardware.input.VirtualTouchscreenConfig;
 import android.os.Binder;
 import android.os.IBinder;
+import android.view.Surface;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executor;
@@ -48,7 +49,6 @@ import org.robolectric.annotation.RealObject;
 import org.robolectric.annotation.Resetter;
 import org.robolectric.shadow.api.Shadow;
 import org.robolectric.util.ReflectionHelpers;
-import org.robolectric.util.ReflectionHelpers.ClassParameter;
 import org.robolectric.util.reflector.Accessor;
 import org.robolectric.util.reflector.Constructor;
 import org.robolectric.util.reflector.ForType;
@@ -76,12 +76,8 @@ public class ShadowVirtualDeviceManager {
           int associationId,
           @ClassName("android.companion.virtual.VirtualDeviceParams") Object params) {
     VirtualDeviceManager.VirtualDevice device =
-        ReflectionHelpers.callConstructor(
-            VirtualDeviceManager.VirtualDevice.class,
-            ClassParameter.from(IVirtualDeviceManager.class, service),
-            ClassParameter.from(Context.class, context),
-            ClassParameter.from(int.class, associationId),
-            ClassParameter.from(VirtualDeviceParams.class, params));
+        reflector(DeviceManagerVirtualDeviceReflector.class)
+            .newInstance(service, context, associationId, (VirtualDeviceParams) params);
     mVirtualDevices.add(device);
     maybeNotifyVirtualDeviceListeners(context, device.getDeviceId(), /* isClosing= */ false);
     return device;
@@ -119,7 +115,7 @@ public class ShadowVirtualDeviceManager {
                     virtualDeviceReflector.getPersistentDeviceId(),
                     deviceName);
               } else {
-                return accessor.newInstancePostB(
+                return accessor.newInstanceC(
                     ReflectionHelpers.createDelegatingProxy(
                         IVirtualDevice.class, (VirtualDeviceDelegate) () -> displayIds),
                     virtualDevice.getDeviceId(),
@@ -181,6 +177,15 @@ public class ShadowVirtualDeviceManager {
       this.deviceId = nextDeviceId.getAndIncrement();
       this.context = context;
       this.persistentDeviceId = "companion:" + associationId;
+      if (getApiLevel() >= UPSIDE_DOWN_CAKE) {
+        Object internalDevice =
+            reflector(DeviceManagerVirtualDeviceReflector.class, realVirtualDevice)
+                .getVirtualDeviceInternal();
+        if (internalDevice != null) {
+          IVirtualDevice proxy = ReflectionHelpers.createNullProxy(IVirtualDevice.class);
+          reflector(VirtualDeviceInternalReflector.class, internalDevice).setVirtualDevice(proxy);
+        }
+      }
     }
 
     @Implementation
@@ -273,10 +278,9 @@ public class ShadowVirtualDeviceManager {
         return accessor.newInstanceV(
             config, ReflectionHelpers.createNullProxy(IVirtualDevice.class), token);
       } else {
-        return accessor.newInstancePostB(
+        return accessor.newInstanceC(
             config,
-            ReflectionHelpers.createNullProxy(
-                loadClass("android.hardware.input.IVirtualInputDevice")));
+            ReflectionHelpers.createNullProxy(loadClass("android.hardware.input.IVirtualMouse")));
       }
     }
 
@@ -324,10 +328,10 @@ public class ShadowVirtualDeviceManager {
         return accessor.newInstanceV(
             config, ReflectionHelpers.createNullProxy(IVirtualDevice.class), token);
       } else {
-        return accessor.newInstancePostB(
+        return accessor.newInstanceC(
             config,
             ReflectionHelpers.createNullProxy(
-                loadClass("android.hardware.input.IVirtualInputDevice")));
+                loadClass("android.hardware.input.IVirtualTouchscreen")));
       }
     }
 
@@ -342,10 +346,10 @@ public class ShadowVirtualDeviceManager {
         return accessor.newInstanceV(
             config, ReflectionHelpers.createNullProxy(IVirtualDevice.class), token);
       } else {
-        return accessor.newInstancePostB(
+        return accessor.newInstanceC(
             config,
             ReflectionHelpers.createNullProxy(
-                loadClass("android.hardware.input.IVirtualInputDevice")));
+                loadClass("android.hardware.input.IVirtualKeyboard")));
       }
     }
 
@@ -368,6 +372,23 @@ public class ShadowVirtualDeviceManager {
               .createVirtualDisplay(context, null, config, callback, executor);
       displayIds.add(display.getDisplay().getDisplayId());
       return display;
+    }
+
+    @Implementation
+    protected VirtualDisplay createVirtualDisplay(
+        int width,
+        int height,
+        int densityDpi,
+        Surface surface,
+        int flags,
+        Executor executor,
+        VirtualDisplay.Callback callback) {
+      VirtualDisplayConfig config =
+          new VirtualDisplayConfig.Builder("VirtualDisplay-" + deviceId, width, height, densityDpi)
+              .setFlags(flags)
+              .setSurface(surface)
+              .build();
+      return createVirtualDisplay(config, executor, callback);
     }
 
     public void setPendingIntentCallbackResultCode(int resultCode) {
@@ -440,9 +461,9 @@ public class ShadowVirtualDeviceManager {
         VirtualMouseConfig config, IVirtualDevice virtualDevice, IBinder token);
 
     @Constructor
-    VirtualMouse newInstancePostB(
+    VirtualMouse newInstanceC(
         VirtualMouseConfig config,
-        @WithType("android.hardware.input.IVirtualInputDevice") Object virtualDevice);
+        @WithType("android.hardware.input.IVirtualMouse") Object virtualDevice);
 
     @Constructor
     VirtualMouse newInstance(IVirtualDevice virtualDevice, IBinder token);
@@ -455,9 +476,9 @@ public class ShadowVirtualDeviceManager {
         VirtualTouchscreenConfig config, IVirtualDevice virtualDevice, IBinder token);
 
     @Constructor
-    VirtualTouchscreen newInstancePostB(
+    VirtualTouchscreen newInstanceC(
         VirtualTouchscreenConfig config,
-        @WithType("android.hardware.input.IVirtualInputDevice") Object virtualDevice);
+        @WithType("android.hardware.input.IVirtualTouchscreen") Object virtualDevice);
 
     @Constructor
     VirtualTouchscreen newInstance(IVirtualDevice virtualDevice, IBinder token);
@@ -470,9 +491,9 @@ public class ShadowVirtualDeviceManager {
         VirtualKeyboardConfig config, IVirtualDevice virtualDevice, IBinder token);
 
     @Constructor
-    VirtualKeyboard newInstancePostB(
+    VirtualKeyboard newInstanceC(
         VirtualKeyboardConfig config,
-        @WithType("android.hardware.input.IVirtualInputDevice") Object virtualDevice);
+        @WithType("android.hardware.input.IVirtualKeyboard") Object virtualDevice);
 
     @Constructor
     VirtualKeyboard newInstance(IVirtualDevice virtualDevice, IBinder token);
@@ -485,7 +506,7 @@ public class ShadowVirtualDeviceManager {
         IVirtualDevice virtualDevice, int id, String persistentId, String name);
 
     @Constructor
-    VirtualDevice newInstancePostB(
+    VirtualDevice newInstanceC(
         IVirtualDevice virtualDevice,
         int id,
         int profileId,
@@ -497,9 +518,37 @@ public class ShadowVirtualDeviceManager {
     VirtualDevice newInstance(int id, String name);
   }
 
+  @ForType(className = "android.companion.virtual.VirtualDeviceInternal")
+  interface VirtualDeviceInternalReflector {
+    @Accessor("mVirtualDevice")
+    IVirtualDevice getVirtualDevice();
+
+    @Accessor("mVirtualDevice")
+    void setVirtualDevice(IVirtualDevice virtualDevice);
+  }
+
   @ForType(VirtualDeviceManager.VirtualDevice.class)
-  private interface DeviceManagerVirtualDeviceReflector {
+  interface DeviceManagerVirtualDeviceReflector {
     String getPersistentDeviceId();
+
+    @Accessor("mVirtualDeviceInternal")
+    Object getVirtualDeviceInternal();
+
+    @Constructor
+    VirtualDeviceManager.VirtualDevice newInstance(
+        IVirtualDeviceManager service,
+        Context context,
+        int associationId,
+        VirtualDeviceParams params);
+
+    VirtualDisplay createVirtualDisplay(
+        int width,
+        int height,
+        int densityDpi,
+        Surface surface,
+        int flags,
+        Executor executor,
+        VirtualDisplay.Callback callback);
   }
 
   @ForType(VirtualDeviceManager.class)
@@ -519,6 +568,7 @@ public class ShadowVirtualDeviceManager {
   }
 
   private interface VirtualDeviceDelegate {
+    @SuppressWarnings("unused")
     int[] getDisplayIds();
   }
 }

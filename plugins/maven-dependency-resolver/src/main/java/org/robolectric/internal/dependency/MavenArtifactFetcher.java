@@ -30,8 +30,7 @@ import org.robolectric.util.Logger;
 
 /**
  * Class responsible for fetching artifacts from Maven. This uses a thread pool of size two in order
- * to parallelize downloads. It uses the Sun JSSE provider for downloading due to its seamless
- * integration with HTTPUrlConnection.
+ * to parallelize downloads.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class MavenArtifactFetcher {
@@ -61,6 +60,7 @@ public class MavenArtifactFetcher {
     this.executorService = executorService;
   }
 
+  @SuppressWarnings({"FutureTransformAsync", "NullArgumentForNonNullParameter"})
   public void fetchArtifact(MavenJarArtifact artifact) {
     // Assume that if the file exists in the local repository, it has been fetched successfully.
     if (new File(localRepositoryDir, artifact.jarPath()).exists()) {
@@ -229,6 +229,7 @@ public class MavenArtifactFetcher {
 
     @Nonnull
     @Override
+    @SuppressWarnings("NullArgumentForNonNullParameter")
     public ListenableFuture<Void> call() throws Exception {
       URLConnection connection;
       if (this.proxyHost != null && !this.proxyHost.isEmpty() && this.proxyPort > 0) {
