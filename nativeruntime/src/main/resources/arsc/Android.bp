@@ -75,10 +75,10 @@ genrule {
 
 genrule {
     name: "font-resources-arsc",
+    tools: ["zipsync"],
     srcs: [":font-resources-apk"],
     out: ["font_resources.arsc"],
-    cmd: "mkdir -p $(genDir)/font-resources-arsc && " +
-        "unzip -x $(in) resources.arsc -d $(genDir)/font-resources-arsc && " +
+    cmd: "$(location zipsync) -d $(genDir)/font-resources-arsc -f resources.arsc $(in) && " +
         "mkdir -p $$(dirname $(out)) && " +
         "mv $(genDir)/font-resources-arsc/resources.arsc $(out) && " +
         "echo 'Created $(out)'",
