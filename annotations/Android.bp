@@ -16,6 +16,7 @@ java_library_host {
     static_libs: [
         "jsr305",
         "guava",
+        "jspecify",
     ],
     libs: ["robolectric-host-android_all"],
     srcs: ["src/main/java/**/*.java"],

@@ -438,6 +438,7 @@ public class ResTable {
     // Allow overriding density
     ResTable_config desiredConfig = mParams;
     if (density > 0) {
+      desiredConfig = new ResTable_config(mParams);
       desiredConfig.density = density;
     }
     Entry entry = new Entry();
@@ -547,31 +548,6 @@ public class ResTable {
     return blockIndex;
   }
 
-  private interface Compare {
-    boolean compare(ResTable_sparseTypeEntry a, ResTable_sparseTypeEntry b);
-  }
-
-  ResTable_sparseTypeEntry lower_bound(
-      ResTable_sparseTypeEntry first,
-      ResTable_sparseTypeEntry last,
-      ResTable_sparseTypeEntry value,
-      Compare comparator) {
-    int count = (last.myOffset() - first.myOffset()) / ResTable_sparseTypeEntry.SIZEOF;
-    int itOffset;
-    int step;
-    while (count > 0) {
-      itOffset = first.myOffset();
-      step = count / 2;
-      itOffset += step * ResTable_sparseTypeEntry.SIZEOF;
-      if (comparator.compare(new ResTable_sparseTypeEntry(first.myBuf(), itOffset), value)) {
-        itOffset += ResTable_sparseTypeEntry.SIZEOF;
-        first = new ResTable_sparseTypeEntry(first.myBuf(), itOffset);
-      } else {
-        count = step;
-      }
-    }
-    return first;
-  }
 
   private int getEntry(
       final PackageGroup packageGroup,
@@ -686,26 +662,15 @@ public class ResTable {
         // Check if there is the desired entry in this type.
         if (isTruthy(thisType.flags & ResTable_type.FLAG_SPARSE)) {
           // This is encoded as a sparse map, so perform a binary search.
-          final ByteBuffer buf = thisType.myBuf();
-          ResTable_sparseTypeEntry sparseIndices = new ResTable_sparseTypeEntry(buf, eindex);
-          ResTable_sparseTypeEntry result =
-              lower_bound(
-                  sparseIndices,
-                  new ResTable_sparseTypeEntry(
-                      buf, sparseIndices.myOffset() + dtohl(thisType.entryCount)),
-                  new ResTable_sparseTypeEntry(buf, realEntryIndex),
-                  (a, b) -> dtohs(a.idx) < dtohs(b.idx));
-          //          if (result == sparseIndices + dtohl(thisType.entryCount)
-          //              || dtohs(result.idx) != realEntryIndex) {
-          if (result.myOffset() == sparseIndices.myOffset() + dtohl(thisType.entryCount)
-              || dtohs(result.idx) != realEntryIndex) {
-            // No entry found.
+          int entryCount = dtohl(thisType.entryCount);
+          int resultIdx =
+              Util.sparseEntryBinarySearch(thisType.myBuf(), eindex, entryCount, realEntryIndex);
+          if (resultIdx == -1) {
             continue;
           }
-          // Extract the offset from the entry. Each offset must be a multiple of 4
-          // so we store it as the real offset divided by 4.
-          //          thisOffset = dtohs(result->offset) * 4u;
-          thisOffset = dtohs(result.offset) * 4;
+          int entryPos = eindex + resultIdx * ResTable_sparseTypeEntry.SIZEOF;
+          short offset = thisType.myBuf().getShort(entryPos + 2);
+          thisOffset = Short.toUnsignedInt(dtohs(offset)) * 4;
         } else {
           if (realEntryIndex >= dtohl(thisType.entryCount)) {
             // Entry does not exist.
@@ -1101,25 +1066,25 @@ public class ResTable {
 
       } else if (ctype == RES_TABLE_LIBRARY_TYPE) {
         if (group.dynamicRefTable.entries().isEmpty()) {
-          throw new UnsupportedOperationException("libraries not supported yet");
-          //       const ResTable_lib_header* lib = (const ResTable_lib_header*) chunk;
-          //       status_t err = validate_chunk(&lib->header, sizeof(*lib),
-          //       endPos, "ResTable_lib_header");
-          //       if (err != NO_ERROR) {
-          //         return (mError=err);
-          //       }
-          //
-          //       err = group->dynamicRefTable.load(lib);
-          //       if (err != NO_ERROR) {
-          //          return (mError=err);
-          //        }
-          //
-          //        // Fill in the reference table with the entries we already know about.
-          //        size_t N = mPackageGroups.size();
-          //        for (size_t i = 0; i < N; i++) {
-          //          group.dynamicRefTable.addMapping(mPackageGroups[i].name,
-          // mPackageGroups[i].id);
-          //        }
+          final ResourceTypes.ResTable_lib_header lib =
+              new ResourceTypes.ResTable_lib_header(chunk.myBuf(), chunk.myOffset());
+          err =
+              validate_chunk(
+                  lib.header,
+                  ResourceTypes.ResTable_lib_header.SIZEOF,
+                  endPos,
+                  "ResTable_lib_header");
+          if (err != NO_ERROR) {
+            return (mError = err);
+          }
+          err = group.dynamicRefTable.load(lib);
+          if (err != NO_ERROR) {
+            return (mError = err);
+          }
+          // Fill in the reference table with the entries we already know about.
+          for (PackageGroup packageGroup : mPackageGroups.values()) {
+            group.dynamicRefTable.addMapping(packageGroup.name, (byte) packageGroup.id);
+          }
         } else {
           ALOGW("Found multiple library tables, ignoring...");
         }

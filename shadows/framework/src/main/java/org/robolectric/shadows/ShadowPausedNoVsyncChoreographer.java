@@ -1,5 +1,6 @@
 package org.robolectric.shadows;
 
+import static org.robolectric.RuntimeEnvironment.getApiLevel;
 import static org.robolectric.annotation.Filter.Order.BEFORE;
 import static org.robolectric.util.reflector.Reflector.reflector;
 import static org.robolectric.versioning.VersionCalculator.CINNAMON_BUN;
@@ -69,9 +70,10 @@ public class ShadowPausedNoVsyncChoreographer extends ShadowPausedChoreographer 
       ChoreographerReflector parentReflector =
           reflector(ChoreographerReflector.class, realChoreographer);
       long lastFrameNanos;
-      if (parentReflector.isNoMoreResyncFlagEnabled()) {
-        lastFrameNanos = ReflectionHelpers.callInstanceMethod(
-            parentReflector.getAnimationTime(), "getLastVsyncNanos");
+      if (getApiLevel() > CINNAMON_BUN && parentReflector.isNoMoreResyncFlagEnabled()) {
+        lastFrameNanos =
+            ReflectionHelpers.callInstanceMethod(
+                parentReflector.getAnimationTime(), "getLastVsyncNanos");
       } else {
         lastFrameNanos = choreographerReflector.getLastFrameTimeNanos();
       }

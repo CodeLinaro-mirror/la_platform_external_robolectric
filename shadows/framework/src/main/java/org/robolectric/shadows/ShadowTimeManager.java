@@ -1,7 +1,7 @@
 package org.robolectric.shadows;
 
-import static android.os.Build.VERSION_CODES.CINNAMON_BUN;
 import static android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
+import static org.robolectric.versioning.VersionCalculator.POST_CINNAMON_BUN;
 
 import android.annotation.SystemApi;
 import android.app.time.Capabilities;
@@ -10,11 +10,9 @@ import android.app.time.ExternalTimeSuggestion;
 import android.app.time.TimeCapabilities;
 import android.app.time.TimeConfiguration;
 import android.app.time.TimeManager;
-import android.app.time.TimeState;
 import android.app.time.TimeZoneCapabilities;
 import android.app.time.TimeZoneCapabilitiesAndConfig;
 import android.app.time.TimeZoneConfiguration;
-import android.app.time.TimeZoneState;
 import android.os.Build.VERSION_CODES;
 import android.os.UserHandle;
 import com.google.errorprone.annotations.InlineMe;
@@ -58,6 +56,8 @@ public class ShadowTimeManager {
   public static final String SET_MANUAL_TIME_CAPABILITY = "set_manual_time_capability";
   private static TimeZoneCapabilities timeZoneCapabilities = createDefaultTimeZoneCapabilities();
   private static TimeZoneConfiguration timeZoneConfiguration;
+
+  private static TimeZone homeTimeZone;
   private static TimeCapabilities timeCapabilities = createDefaultTimeCapabilities();
   private static TimeConfiguration timeConfiguration;
   private static ExternalTimeSuggestion lastExternalTimeSuggestion;
@@ -84,12 +84,9 @@ public class ShadowTimeManager {
     timeState = state;
   }
 
-  /** Sets the {@link TimeZoneState} returned by {@link #getTimeZoneState()}. */
   public void setTimeZoneState(Object state) {
     timeZoneState = state;
   }
-
-  private static TimeZone homeTimeZone;
 
   /**
    * Sets the state of a specific Time Zone capability.
@@ -278,7 +275,7 @@ public class ShadowTimeManager {
     return true;
   }
 
-  @Implementation(minSdk = CINNAMON_BUN)
+  @Implementation(minSdk = POST_CINNAMON_BUN)
   protected TimeZone getHomeTimeZone() {
     return homeTimeZone;
   }
@@ -370,6 +367,7 @@ public class ShadowTimeManager {
   public static void reset() {
     timeZoneCapabilities = createDefaultTimeZoneCapabilities();
     timeZoneConfiguration = null;
+    homeTimeZone = null;
     timeCapabilities = createDefaultTimeCapabilities();
     homeTimeZone = null;
     timeConfiguration = null;

@@ -8,12 +8,12 @@ third_party {
   license_type: NOTICE
   last_upgrade_date {
     year: 2026
-    month: 3
-    day: 26
+    month: 8
+    day: 17
   }
   identifier {
     type: "Git"
     value: "https://github.com/robolectric/robolectric/tree/google"
-    version: "2d6410d6434cd14356fc76d875c3402817c16fe0"
+    version: "d08b7db0c387169fa8721c0f6ee9f27cbc001383"
   }
 }

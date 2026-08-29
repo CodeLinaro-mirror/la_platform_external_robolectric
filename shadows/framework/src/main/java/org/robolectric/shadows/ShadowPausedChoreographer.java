@@ -124,10 +124,9 @@ public class ShadowPausedChoreographer extends ShadowChoreographer {
       shadowReceiver.resetState();
     }
 
-    if (RuntimeEnvironment.getApiLevel() >= CINNAMON_BUN &&
-        choreographerReflector.isNoMoreResyncFlagEnabled()) {
-      ReflectionHelpers.callInstanceMethod(
-          choreographerReflector.getAnimationTime(), "reset");
+    if (RuntimeEnvironment.getApiLevel() > CINNAMON_BUN
+        && choreographerReflector.isNoMoreResyncFlagEnabled()) {
+      ReflectionHelpers.callInstanceMethod(choreographerReflector.getAnimationTime(), "reset");
     }
   }
 
